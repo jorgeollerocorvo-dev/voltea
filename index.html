@@ -721,13 +721,21 @@ async function identify(f, now, deep) {
   const v = (votes.get(hit.name) || 0) + hit.w; votes.set(hit.name, v); if (v < 1) return;
   votes.clear();
   const gap = live?.name === hit.name ? now - live.seen : 1e9;
-  if (gap < 1500 || gap < 1e9 && !S.dup) { live.sig = f.sig; live.seen = now; if (S.dup && gap > 450) maybeCopy(hit.name); return; }
+  if (gap < 1500 || gap < 1e9 && !S.dup) { live.sig = f.sig; live.seen = now; live.gone = 0; if (S.dup && gap > 250) maybeCopy(hit.name); return; }
   live = { name: hit.name, raw: hit.raw, sig: f.sig, seen: now, id: uid() }; $('curN').textContent = hit.name.split(' // ')[0]; $('curE').textContent = 'Guardada. Buscando precio…'; $('curE').className = 'ed'; $('price').textContent = ''; $('acts').hidden = true;
   const job = resolve(live, snapshot(hit.q)).finally(() => pending.delete(job)); pending.add(job);         // en segundo plano
 }
 function maybeCopy(name) {                                     // la carta desapareció un instante: ¿otra copia igual o un tapón con la mano? Se pregunta, no se inventa
   const x0 = scans.get(live.dup), x = setScan(x0?.st === 'dup' ? { ...x0, n: x0.n + 1, t: Date.now() } : { id: uid(), t: Date.now(), src: mode, name, n: 1, st: 'dup', of: live.id }); live.dup = x.id; commit([], [x.id]);
   if (mode === 'cam') toast(`¿Otra copia de ${name}?`, () => acceptCopy(x.id, 1), 5000, 'Sumar');
+}
+function back(f, now) {                                         // la misma imagen sigue delante, o ha vuelto tras desaparecer
+  const gap = now - live.seen, gone = live.gone || 0; live.seen = now; live.gone = 0;
+  if (!S.dup || gone < 2 || gap < 250) return; if (gap < 1500) return maybeCopy(live.name);
+  const o = scans.get(live.id), e = o?.st === 'ok' && cards.get(o.k);
+  if (!e) { full(f.r); live = { ...live, id: uid(), dup: null }; const job = resolve(live, snapshot(f.q)).finally(() => pending.delete(job)); pending.add(job); return; }
+  const { id } = record(e.pr, { fin: e.fin, src: mode, sure: e.sure }); live = { ...live, id, dup: null }; session.push(id); shown = e.k; paint(); beep(false);
+  if (mode === 'cam') toast(`Otra copia de ${e.pr.name}: ${e.qty + 1} unidades`, () => { const x = scans.get(id); if (!x) return; scans.delete(id); fall(x.k, x.n); commit([x.k], [id]); paint(); });
 }
 function acceptCopy(id, n) {
   const x = scans.get(id), o = scans.get(x?.of), e = o?.st === 'ok' ? cards.get(o.k) : [...cards.values()].find(e => e.pr.name === x?.name); if (!x || x.st !== 'dup') return;
@@ -788,13 +796,13 @@ async function camLoop() {
   const mine = stream; let noQ = 0;
   while (camOn && stream === mine) {
     if (vid.videoWidth && !document.hidden) {
-      const f = look(), now = performance.now(), s = same(f), ok = still(f, .88); if (s) live.seen = now;
+      const f = look(), now = performance.now(), s = same(f), ok = still(f, .88); if (s) back(f, now); else if (live) live.gone = (live.gone || 0) + 1;
       overlay(f, s ? label() : '');
       if (f.q && !f.guess) noQ = 0; else noQ ||= now;                                                      // sin borde detectado, prueba el marco guía solo si la cosa sigue así
       if (ocr && names && !busy && f.q && ok && !s && (!f.guess || now - noQ > 450)) { busy = true; identify(f, now).catch(e => console.warn(e)).finally(() => { busy = false; }); }
       if (ocr && names) hint(s ? '' : miss > 6 ? 'Acerca la carta y evita reflejos en el nombre' : f.guess ? 'Coloca una carta dentro del marco' : 'Leyendo…');
       const cost = performance.now() - now; await new Promise(r => setTimeout(r, s && scans.get(live.id)?.st !== 'wait' ? 80 : Math.max(12, cost * .8)));   // rápido al buscar, tranquilo con la carta ya leída
-    } else await new Promise(r => setTimeout(r, 90));
+    } else { if (live) live.seen = performance.now(); await new Promise(r => setTimeout(r, 90)); }
   }
 }
 
@@ -812,7 +820,7 @@ async function runVideo(file) {
   $('prog').hidden = false; let n = 0, step;
   for (let t = 0; t < D && id === job; t += step) {
     while (paused && id === job) await new Promise(r => setTimeout(r, 120)); if (id !== job) return;
-    await seek(Math.min(t, D - .05)); const f = look(), s = same(f), ms = t * 1000, ok = still(f, .8), stuck = dead && f.sig && Engine.corr(dead.sig, f.sig) > .86 && ++dead.n > 2 && dead.n % 6; if (s) live.seen = ms;
+    await seek(Math.min(t, D - .05)); const f = look(), s = same(f), ms = t * 1000, ok = still(f, .8), stuck = dead && f.sig && Engine.corr(dead.sig, f.sig) > .86 && ++dead.n > 2 && dead.n % 6; if (s) back(f, ms); else if (live) live.gone = (live.gone || 0) + 1;
     overlay(f, s ? label() : ''); $('prog').firstElementChild.style.width = t / D * 100 + '%'; hint(`${clock(t)} de ${clock(D)}`);
     if (f.q && !s && !stuck) { await identify(f, ms, ok).catch(e => console.warn(e)); overlay(f, live?.seen === ms ? label() : ''); if (live?.seen !== ms && ok && (!dead || Engine.corr(dead.sig, f.sig) < .86)) dead = { sig: f.sig, n: 0 }; }
     step = f.q && live?.seen !== ms && !stuck ? .1 : .25;                                                 // mira más de cerca hasta reconocer la carta
