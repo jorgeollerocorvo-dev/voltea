@@ -668,7 +668,7 @@ async function readTitle(w, q0, [rot, ink, [y0, y1], big]) {
   const m = names.match(d.text); if (m && m.key.length < 6 && d.confidence < 60) m.sim -= .25;          // nombres cortos: casualidad fácil
   return { m, text: d.text.trim(), conf: d.confidence, q };
 }
-const strong = m => m && (m.sim >= .9 || m.sim >= .8 && m.key.length >= 9) && m.gap > .04 && m.key.length > 3;
+const strong = m => m && (m.sim >= .9 || m.sim >= .8 && (m.key.length >= 9 || m.gap > .2)) && m.gap > .04 && m.key.length > 3;
 const weak = m => m && m.sim >= .74 && m.gap > .02;
 
 // Lo que hace falta para saber la edición se recorta al momento; así la cámara puede seguir con la carta siguiente
@@ -710,7 +710,7 @@ const still = (f, min) => { const p = prev; prev = f.sig; return p && f.sig && a
 async function identify(f, now, deep) {
   full(f.r); let hit = null, maybe = null;
   if (!posSig || alike(posSig, f.sig) < SAME) { pos = 0; alt = null; miss = 0; } posSig = f.sig;      // carta distinta: empieza de nuevo
-  const order = lastOk === 5 || lastOk === 6 ? [5, 6, 0, 1] : deep ? [0, 1, 8, 9, 3, 7, 2, 4, 5, 6] : [0, 1, 8, 9, 0, 1, 3, 7, 2, 4, 5, 6];   // las dos tintas habituales, casi siempre primero
+  const order = lastOk === 5 || lastOk === 6 ? [5, 6, 0, 1] : deep ? [0, 1, 8, 9, 3, 7, 2, 4, 5, 6] : [0, 1, 3, 8, 0, 1, 9, 7, 2, 4, 5, 6];   // las dos tintas habituales, casi siempre primero
   for (let k = 0; k < (deep ? 5 : 1) && !hit; k++) {                                                       // dos lecturas a la vez
     const two = ocr.title.map((w, i) => [w, order[(pos + i) % order.length]]); pos += 2;
     const jobs = two.map(async ([w, i]) => ({ i, ...await readTitle(w, f.q, TRY[i]) }));
@@ -724,7 +724,7 @@ async function identify(f, now, deep) {
     for (const t of res) if (t.conf > 55 && Engine.flat(t.text).length >= 6) { const twice = alt && Engine.sim(alt.text, t.text) > .8; if (t.conf > (alt?.conf || 0)) alt = t; alt.twice ||= twice; }
   }
   hit ||= maybe;
-  if (!hit && alt && !f.guess && (deep || alt.twice || miss > 1)) { const n = await foreign(alt.text); if (n) hit = { ...alt, name: n, w: 1 }; else if (n === undefined && alt.twice) hit = { ...alt, name: clean(alt.text), raw: true, w: 1 }; else alt = null; }   // sin red: guarda lo leído y ya se buscará
+  if (!hit && alt && !f.guess && (deep || alt.twice || miss > 1 || alt.conf > 78 && (alt.m?.sim || 0) < .6 && Engine.flat(alt.text).length > 9)) { const n = await foreign(alt.text); if (n) hit = { ...alt, name: n, w: 1 }; else if (n === undefined && alt.twice) hit = { ...alt, name: clean(alt.text), raw: true, w: 1 }; else alt = null; }   // sin red: guarda lo leído y ya se buscará
   if (!hit) { miss++; return; } miss = 0; lastOk = hit.i;
   const v = (votes.get(hit.name) || 0) + hit.w; votes.set(hit.name, v); if (v < 1) return;
   votes.clear();
@@ -749,8 +749,8 @@ async function recheck(f) {                                    // edición dudos
 let unk = null;
 function watch(f, now) {                                       // carta quieta que no consigo leer: al irse, se guarda su foto para ponerle nombre luego
   const here = f.q && !f.guess;
-  if (unk && here && alike(unk.sig, f.sig) > SAME) { unk.last = now; unk.n++; if (unk.n === 4) unk.img = photo(f); return; }
-  if (unk && (here || now - unk.last > 300)) { const u = unk; unk = null; const known = live && alike(live.sig, u.sig) > SAME; if (u.img && u.last - u.t > 700 && !known) { const x = setScan({ id: uid(), t: Date.now(), src: mode, name: '', n: 1, st: 'unk', img: u.img, me: Array.from(u.me) }); session.push(x.id); commit([], [x.id]); paintSession(); if (mode === 'cam') toast('No he podido leer esa carta. Guardo su foto para que le pongas nombre.', null, 4500); } }
+  if (unk && here && alike(unk.sig, f.sig) > SAME) { unk.last = now; unk.n++; if (unk.n === 3) unk.img = photo(f); return; }
+  if (unk && (here || now - unk.last > 300)) { const u = unk; unk = null; const known = live && alike(live.sig, u.sig) > SAME; if (u.img && u.last - u.t > 280 && !known) { const x = setScan({ id: uid(), t: Date.now(), src: mode, name: '', n: 1, st: 'unk', img: u.img, me: Array.from(u.me) }); session.push(x.id); commit([], [x.id]); paintSession(); if (mode === 'cam') toast('No he podido leer esa carta. Guardo su foto para que le pongas nombre.', null, 4500); } }
   if (here && !unk) unk = { sig: f.sig, t: now, last: now, n: 1 };
 }
 function photo(f) {
