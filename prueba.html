@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:7px 6px;b
 <body>
 <h1>Prueba de Voltea</h1>
 <p>Baja cartas de Scryfall, las pasa por una cámara simulada y comprueba que la app publicada las reconoce, les pone el precio de hoy y las conserva después de cerrarla. No toca tu colección.</p>
-<button id="b">Empezar la prueba</button>
+<button id="b">Probar la cámara</button> <button id="v">Probar un vídeo</button>
 <div id="res" role="status"></div>
 <div class="cols"><div><table><thead><tr><th>Carta</th><th>Unidades</th><th>Precio</th><th>Resultado</th></tr></thead><tbody id="t"></tbody></table></div><div id="f"></div></div>
 <script>
@@ -26,17 +26,18 @@ const load = u => new Promise((ok, no) => { const i = new Image(); i.crossOrigin
 const db = () => new Promise((ok, no) => { const r = indexedDB.open('voltea-prueba'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const all = async s => { const d = await db(); try { return await new Promise((ok, no) => { const r = d.transaction(s).objectStore(s).getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } finally { d.close(); } };
 
-async function app(stream) {
-  $('f').innerHTML = ''; const f = document.createElement('iframe'); f.title = 'Voltea'; f.src = 'index.html?prueba'; $('f').append(f); await new Promise(r => f.onload = r);
+async function app(stream, extra = '') {
+  $('f').innerHTML = ''; const f = document.createElement('iframe'); f.title = 'Voltea'; f.src = 'index.html?prueba' + extra; $('f').append(f); await new Promise(r => f.onload = r);
   if (stream) Object.defineProperty(f.contentWindow.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream } }); return f;
 }
-async function main() {
-  $('b').disabled = true; $('t').innerHTML = ''; say('Bajando cartas y precios de Scryfall…');
+async function main(video) {
+  $('b').disabled = $('v').disabled = true; $('t').innerHTML = ''; say('Bajando cartas y precios de Scryfall…');
   await new Promise(r => { const q = indexedDB.deleteDatabase('voltea-prueba'); q.onsuccess = q.onerror = q.onblocked = r; });
   const col = await (await fetch(API + '/cards/collection', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ identifiers: [...WANT.map(([name, set]) => ({ name, set })), { set: 'cmm', collector_number: '410' }, { set: 'cmm', collector_number: '703' }, { set: 'mh2', collector_number: '138' }] }) })).json();
   await wait(600); const es = await (await fetch(API + '/cards/mh2/138/es')).json();
   const cards = col.data.map(c => ({ id: c.id, name: c.name, set: c.set, no: c.collector_number, eur: c.prices.eur, eurF: c.prices.eur_foil, img: (c.set === 'mh2' ? es : c).image_uris.large, es: c.set === 'mh2' }));
   if (col.not_found.length) console.warn('sin encontrar', col.not_found);
+  if (video) cards.splice(6);
   const seq = [...cards, cards[0]]; for (const c of cards) c.i = await load(c.img);
   const W = 1080, H = 1920, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = W; c.height = H;
   const table = document.createElement('canvas'); table.width = W; table.height = H; const g = table.getContext('2d'); g.fillStyle = '#6b4a2f'; g.fillRect(0, 0, W, H); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${i % 2 ? '30,15,5' : '150,110,70'},.10)`; g.fillRect(Math.random() * W - 200, Math.random() * H, 200 + Math.random() * 700, 1 + Math.random() * 4); }
@@ -49,7 +50,22 @@ async function main() {
       for (const [a, b] of [[W / 2 - w / 2 - 20, H / 2 + 260], [W / 2 + w / 2 + 20, H / 2 + 320]]) { x.fillStyle = '#d99a78'; x.beginPath(); x.ellipse(a + inn * 1000, b, 95, 46, .2, 0, 7); x.fill(); }
     }
   };
-  const tick = setInterval(draw, 33); draw(); const f = await app(c.captureStream(30)), D = f.contentDocument; say('Abriendo la app y su lector de texto…'); D.getElementById('go').click();
+  const tick = setInterval(draw, 33); draw();
+  if (video) {
+    say('Grabando un vídeo con las cartas…'); const type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t)), rec = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 6e6 }), parts = []; rec.ondataavailable = e => parts.push(e.data); rec.start(500);
+    for (let k = 0; k < seq.length; k++) { now = { ...seq[k], r: [0, 3, -3, 2, -2][k % 5] }; t0 = performance.now(); await wait(1700); now = null; await wait(300); }
+    await new Promise(r => { rec.onstop = r; rec.stop(); }); clearInterval(tick); const file = new File(parts, 'prueba', { type: type.split(';')[0] }), lines = [];
+    for (const [name, extra] of [['Reproductor del navegador', ''], ['Conversor propio', '&conversor']]) {
+      await new Promise(r => { $('f').innerHTML = ''; const q = indexedDB.deleteDatabase('voltea-prueba'); q.onsuccess = q.onerror = q.onblocked = r; }); const f = await app(null, extra), D = f.contentDocument, t = performance.now(); await wait(1000); D.querySelector('nav [data-v=file]').click();
+      const dt = new f.contentWindow.DataTransfer(); dt.items.add(file); D.getElementById('file').files = dt.files; D.getElementById('file').dispatchEvent(new Event('change')); let h = '';
+      for (let i = 0; i < 900 && !/terminado/.test(h) && D.getElementById('start').hidden | i < 4; i++) { await wait(200); h = D.getElementById('hint').textContent; say(`${name}: ${h}`); }
+      await wait(1500); const got = await all('cards'), good = cards.filter(c => got.find(e => e.pr.id === c.id)?.qty === (c === cards[0] ? 2 : 1)).length, units = got.reduce((a, e) => a + e.qty, 0), ph = (await all('scans')).filter(s => s.st === 'unk').length;
+      lines.push([name, `${units} de ${seq.length}`, `${((performance.now() - t) / 1000).toFixed(0)} s`, good === cards.length ? 'Correcta' : `${good} de ${cards.length} cartas${ph ? `, ${ph} con foto` : ''}${/terminado/.test(h) ? '' : '. ' + D.getElementById('stText').textContent}`]);
+    }
+    $('t').innerHTML = ''; for (const l of lines) { const tr = document.createElement('tr'); l.forEach((v, i) => tr.append(Object.assign(document.createElement('td'), { textContent: v, className: i === 3 ? (v === 'Correcta' ? 'ok' : 'no') : '' }))); $('t').append(tr); }
+    say(`Prueba de vídeo terminada (${(file.size / 1e6).toFixed(1).replace('.', ',')} MB, ${file.type}).`); $('b').disabled = $('v').disabled = false; return;
+  }
+  const f = await app(c.captureStream(30)), D = f.contentDocument; say('Abriendo la app y su lector de texto…'); D.getElementById('go').click();
   for (let i = 0; i < 240 && !/Coloca una carta/.test(D.getElementById('hint').textContent); i++) { await wait(250); if (i === 239) throw new Error('El lector no terminó de cargar: ' + D.getElementById('hint').textContent); }
   const lat = [];
   for (let k = 0; k < seq.length; k++) {
@@ -65,9 +81,9 @@ async function main() {
     tr.append(Object.assign(document.createElement('td'), { className: ok ? 'ok' : 'no', textContent: ok ? 'Correcta' : e ? (e.qty !== n ? 'Unidades distintas' : 'Precio distinto') : near ? `Otra edición: ${near.pr.set.toUpperCase()} ${near.pr.no}${near.sure ? '' : ' (pide confirmarla)'}` : 'No reconocida' })); $('t').append(tr);
   }
   const units = got.reduce((a, e) => a + e.qty, 0), log = sc.filter(s => s.st === 'ok').reduce((a, s) => a + s.n, 0), photos = sc.filter(s => s.st === 'unk').length, L = lat.filter(v => v !== null).sort((a, b) => a - b);
-  say(`${good} de ${cards.length} cartas correctas. ${units} unidades guardadas de ${seq.length} pasadas; el historial suma ${log}. ${photos ? `${photos} sin leer, guardadas con foto. ` : ''}Precio en pantalla: ${L.length ? (L[L.length >> 1] / 1000).toFixed(2).replace('.', ',') + ' s de mediana' : 'sin medir'}.`); $('b').disabled = false; $('b').textContent = 'Repetir la prueba';
+  say(`${good} de ${cards.length} cartas correctas. ${units} unidades guardadas de ${seq.length} pasadas; el historial suma ${log}. ${photos ? `${photos} sin leer, guardadas con foto. ` : ''}Precio en pantalla: ${L.length ? (L[L.length >> 1] / 1000).toFixed(2).replace('.', ',') + ' s de mediana' : 'sin medir'}.`); $('b').disabled = $('v').disabled = false;
 }
-$('b').onclick = () => main().catch(e => { say('La prueba falló: ' + e.message); $('b').disabled = false; });
+const go = v => main(v).catch(e => { say('La prueba falló: ' + e.message); $('b').disabled = $('v').disabled = false; }); $('b').onclick = () => go(false); $('v').onclick = () => go(true);
 </script>
 </body>
 </html>

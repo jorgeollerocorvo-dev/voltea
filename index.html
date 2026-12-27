@@ -46,12 +46,12 @@ nav svg,.ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-wid
 /* Escáner */
 #scan{grid-template-rows:minmax(0,1fr) auto}
 #stage{position:relative;overflow:hidden;background:var(--deep)}
-#vid,#ov{position:absolute;inset:0;width:100%;height:100%}
+#vid,#shot,#ov{position:absolute;inset:0;width:100%;height:100%}#shot{object-fit:contain}
 #vid{object-fit:cover}
 #stage.file #vid{object-fit:contain}
 #top{position:absolute;inset:10px 10px auto;display:flex;gap:8px;align-items:center}
 #sum{background:#061d1fcc;border-radius:23px;min-height:46px;padding:0 16px;display:flex;align-items:center;gap:8px;margin-right:auto}
-#sum b{font-size:20px}#sum span{color:var(--sub);font-size:14px}
+#sum{white-space:nowrap;overflow:hidden}#sum b{font-size:20px;flex:none}#sum span{color:var(--sub);font-size:14px;overflow:hidden;text-overflow:ellipsis}
 #hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:#061d1fd9;padding:7px 14px;border-radius:18px;font-size:14px;width:max-content;max-width:calc(100% - 24px);text-align:center}
 #start{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;padding:76px 24px 24px;background:radial-gradient(circle at 50% 38%,#17575a,var(--deep) 72%)}
 #start h1{font-size:clamp(30px,9vw,44px);line-height:1.05;font-stretch:85%;font-weight:800;text-wrap:balance;max-width:12em}
@@ -148,14 +148,15 @@ dialog::backdrop{background:#02100fcc}
  <main style="min-height:0">
   <section class="view on" id="scan" aria-label="Escáner">
    <div id="stage">
-    <video id="vid" playsinline muted></video>
+    <video id="vid" playsinline webkit-playsinline muted preload="auto"></video>
+    <canvas id="shot" hidden></canvas>
     <canvas id="ov"></canvas>
     <div id="start">
      <div class="fan" aria-hidden="true"><i class="back"></i><i class="back"></i><i class="back"></i><i></i></div>
      <h1 id="stTitle">Voltea cartas y mira cuánto valen</h1>
      <p id="stText">Pasa las cartas de una en una por delante de la cámara. Cada una se reconoce, muestra su precio y se guarda sola.</p>
      <button class="btn main" id="go">Abrir la cámara</button>
-     <input type="file" id="file" accept="video/*" hidden>
+     <input type="file" id="file" accept="video/*,.mp4,.m4v,.mov,.webm,.mkv,.avi,.3gp,.mpg,.mpeg,.ts,.wmv,.flv" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
     </div>
     <div id="top">
      <div id="sum" aria-live="polite"><b class="num" id="sesT">0,00 €</b><span id="sesN">0 cartas</span></div>
@@ -308,6 +309,7 @@ const Engine = (() => {
     return { q: [a, b, c, d], mean: best.mean };
   }
 
+  const grow = q => { const f = homography(q); return [f(-.05, -.038), f(1.05, -.038), f(1.05, 1.038), f(-.05, 1.038)]; };   // del marco interior al borde real de la carta
   const rot180 = q => [q[2], q[3], q[0], q[1]];
 
   function homography([a, b, c, d]) {                          // cuadrado unidad -> cuadrilátero
@@ -400,7 +402,7 @@ const Engine = (() => {
     }
   }
   const sim = (name, raw) => { const k = flat(name); return k ? 1 - Names.prototype.cost(k, flat(raw)) / k.length : 0; };
-  return { detect, sim, crop, textCanvas, norm, corr, rot180, Names, flat, RATIO };
+  return { detect, sim, grow, crop, textCanvas, norm, corr, rot180, Names, flat, RATIO };
 })();
 </script>
 <script>
@@ -624,23 +626,24 @@ const read = (w, c) => Promise.race([w.recognize(c.toDataURL()).then(r => r.data
 const vid = $('vid'), ov = $('ov'), ctxO = ov.getContext('2d');
 const cSmall = document.createElement('canvas'), ctxS = cSmall.getContext('2d', { willReadFrequently: true });
 const cFull = document.createElement('canvas'), ctxF = cFull.getContext('2d', { willReadFrequently: true });
-function region() {
-  const vw = vid.videoWidth, vh = vid.videoHeight, b = $('stage'), W = b.clientWidth, H = b.clientHeight;
-  if (mode === 'file') { const k = Math.min(W / vw, H / vh); return { x: 0, y: 0, w: vw, h: vh, k, ox: (W - vw * k) / 2, oy: (H - vh * k) / 2, W, H }; }
-  const k = Math.max(W / vw, H / vh), w = W / k, h = H / k; return { x: (vw - w) / 2, y: (vh - h) / 2, w, h, k, ox: 0, oy: 0, W, H };
+let pic = vid;                                                 // de dónde salen los fotogramas: el vídeo o el lienzo del decodificador propio
+function region() {                                            // zona visible; se trabaja como mucho a 1920 px, aunque el vídeo sea 4K u 8K
+  const vw = pic.videoWidth || pic.width, vh = pic.videoHeight || pic.height, b = $('stage'), W = b.clientWidth, H = b.clientHeight, file = mode === 'file';
+  const k = (file ? Math.min : Math.max)(W / vw, H / vh), sw = file ? vw : W / k, sh = file ? vh : H / k, m = Math.min(1, 1920 / Math.max(sw, sh));
+  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, w: sw * m, h: sh * m, k: k / m, ox: file ? (W - vw * k) / 2 : 0, oy: file ? (H - vh * k) / 2 : 0, W, H };
 }
-const alike = (a, b) => Math.min(Engine.corr(a[0], b[0]), Engine.corr(a[1], b[1])), SAME = .66;            // medido: misma carta >= 0,72; cartas distintas <= 0,59
+const halves = (a, b) => Math.min(Engine.corr(a[0], b[0]), Engine.corr(a[1], b[1])), alike = (a, b) => Math.max(halves(a.in, b.in), halves(a.out, b.in), halves(a.in, b.out)), SAME = .66;            // medido: misma carta >= 0,72; cartas distintas <= 0,59
 function look() {                                              // detección en pequeño; devuelve el cuadrilátero en píxeles de la región
   const r = region(), k = 260 / Math.max(r.w, r.h), w = Math.round(r.w * k), h = Math.round(r.h * k);
   if (cSmall.width !== w || cSmall.height !== h) { cSmall.width = w; cSmall.height = h; }
-  ctxS.drawImage(vid, r.x, r.y, r.w, r.h, 0, 0, w, h); const d = ctxS.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+  ctxS.drawImage(pic, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h); const d = ctxS.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
   const f = Engine.detect(g, w, h); let q = f && f.q.map(p => [p[0] / k, p[1] / k]), guess = false;
   if (!q && mode === 'cam') { q = guide(r).map(p => [(p[0] - r.ox) / r.k, (p[1] - r.oy) / r.k]); guess = true; }
-  const qs = q && q.map(p => [p[0] * k, p[1] * k]), sig = q && [[.11, .5], [.5, .89]].map(([a, b]) => Engine.norm(Engine.crop(ctxS, qs, [.08, a, .92, b], 12, 8)));   // huella: mitad del dibujo y mitad del texto
+  const qs = q && q.map(p => [p[0] * k, p[1] * k]), print = z => [[.11, .5], [.5, .89]].map(([a, b]) => Engine.norm(Engine.crop(ctxS, z, [.08, a, .92, b], 12, 8))), sig = q && { in: print(qs), out: print(Engine.grow(qs)) };   // huella: mitad del dibujo y mitad del texto
   return { r, q, guess, sig };
 }
-const full = r => { const w = Math.round(r.w), h = Math.round(r.h); if (cFull.width !== w || cFull.height !== h) { cFull.width = w; cFull.height = h; } ctxF.drawImage(vid, r.x, r.y, r.w, r.h, 0, 0, w, h); };
+const full = r => { const w = Math.round(r.w), h = Math.round(r.h); if (cFull.width !== w || cFull.height !== h) { cFull.width = w; cFull.height = h; } ctxF.drawImage(pic, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h); };
 const guide = r => { const h = Math.min(r.H - 130, (r.W - 48) * Engine.RATIO), w = h / Engine.RATIO, x = (r.W - w) / 2, y = 62 + (r.H - 62 - 44 - h) / 2; return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; };
 
 function overlay(f, label) {
@@ -657,10 +660,10 @@ function overlay(f, label) {
 }
 
 /* Reconocer: nombre -> ediciones -> edición exacta */
-const A = [.028, .103], TRY = [[0, 'dark', A], [0, 'light', [.03, .09]], [0, 'dark', [.043, .102]], [0, 'light', A], [0, 'dark', [.02, .085]], [1, 'dark', A], [1, 'light', [.03, .09]], [0, 'light', [.02, .085]]];   // [girada, tinta, franja]
+const A = [.028, .103], TRY = [[0, 'dark', A], [0, 'light', [.03, .09]], [0, 'dark', [.043, .102]], [0, 'light', A], [0, 'dark', [.02, .085]], [1, 'dark', A], [1, 'light', [.03, .09]], [0, 'light', [.02, .085]], [0, 'light', [.03, .09], 1], [0, 'dark', A, 1]];   // [girada, tinta, franja, ampliar]
 let lastOk = 0, pos = 0, posSig = null; const asked = new Map();
-async function readTitle(w, q0, [rot, ink, [y0, y1]]) {
-  const q = rot ? Engine.rot180(q0) : q0, W = 460, H = Math.round((y1 - y0) * 666);                      // más pequeño = lectura más rápida
+async function readTitle(w, q0, [rot, ink, [y0, y1], big]) {
+  const q = rot ? Engine.rot180(q0) : big ? Engine.grow(q0) : q0, W = 460, H = Math.round((y1 - y0) * 666);                      // más pequeño = lectura más rápida
   const d = await read(w, Engine.textCanvas(Engine.crop(ctxF, q, [.06, y0, .84, y1], W, H), W, H, ink));
   const m = names.match(d.text); if (m && m.key.length < 6 && d.confidence < 60) m.sim -= .25;          // nombres cortos: casualidad fácil
   return { m, text: d.text.trim(), conf: d.confidence, q };
@@ -707,8 +710,8 @@ const still = (f, min) => { const p = prev; prev = f.sig; return p && f.sig && a
 async function identify(f, now, deep) {
   full(f.r); let hit = null, maybe = null;
   if (!posSig || alike(posSig, f.sig) < SAME) { pos = 0; alt = null; miss = 0; } posSig = f.sig;      // carta distinta: empieza de nuevo
-  const order = lastOk === 5 || lastOk === 6 ? [5, 6, 0, 1] : deep ? [0, 1, 3, 7, 5, 6, 2, 4] : [0, 1, 3, 7, 0, 1, 2, 4, 5, 6];   // las dos tintas habituales, casi siempre primero
-  for (let k = 0; k < (deep ? 4 : 1) && !hit; k++) {                                                       // dos lecturas a la vez
+  const order = lastOk === 5 || lastOk === 6 ? [5, 6, 0, 1] : deep ? [0, 1, 8, 9, 3, 7, 2, 4, 5, 6] : [0, 1, 8, 9, 0, 1, 3, 7, 2, 4, 5, 6];   // las dos tintas habituales, casi siempre primero
+  for (let k = 0; k < (deep ? 5 : 1) && !hit; k++) {                                                       // dos lecturas a la vez
     const two = ocr.title.map((w, i) => [w, order[(pos + i) % order.length]]); pos += 2;
     const jobs = two.map(async ([w, i]) => ({ i, ...await readTitle(w, f.q, TRY[i]) }));
     const quick = await new Promise(ok => { jobs.forEach(j => j.then(t => strong(t.m) && ok(t)).catch(() => {})); Promise.allSettled(jobs).then(() => ok(null)); });
@@ -725,7 +728,7 @@ async function identify(f, now, deep) {
   if (!hit) { miss++; return; } miss = 0; lastOk = hit.i;
   const v = (votes.get(hit.name) || 0) + hit.w; votes.set(hit.name, v); if (v < 1) return;
   votes.clear();
-  const twin = live?.name === hit.name, gap = twin && !((live.gone || 0) > 1 && alike(live.sig, f.sig) < SAME) ? now - live.seen : 1e9;   // mismo nombre con otro dibujo es otra carta
+  const twin = live?.name === hit.name, gap = twin && !((live.gone || 0) > 1 && now - live.seen > 250 && alike(live.sig, f.sig) < .35) ? now - live.seen : 1e9;   // mismo nombre con otro dibujo es otra carta
   if (gap < 1500 || gap < 1e9 && !S.dup) { live.sig = f.sig; live.seen = now; live.gone = 0; if (S.dup && gap > 250) maybeCopy(hit.name); return; }
   live = { name: hit.name, raw: hit.raw, sig: f.sig, seen: now, id: uid() }; $('curN').textContent = hit.name.split(' // ')[0]; $('curE').textContent = 'Guardada. Buscando precio…'; $('curE').className = 'ed'; $('price').textContent = ''; $('acts').hidden = true;
   const job = resolve(live, snapshot(hit.q)).finally(() => pending.delete(job)); pending.add(job);         // en segundo plano
@@ -806,7 +809,7 @@ async function startCam() {
   $('go').disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Insecure' });
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    pic = vid; $('shot').hidden = true; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     vid.srcObject = stream; vid.removeAttribute('src'); await vid.play(); $('start').hidden = true; camOn = true; resetScan();
     const tr = stream.getVideoTracks()[0]; $('torch').hidden = !tr.getCapabilities?.().torch; $('torch').setAttribute('aria-pressed', 'false'); tr.onended = () => { if (camOn) stopCam(); };
     navigator.wakeLock?.request('screen').catch(() => {});
@@ -833,29 +836,76 @@ async function camLoop() {
 
 /* Vídeo subido: se recorre fotograma a fotograma */
 let job = 0, paused = false;
-const seek = t => new Promise(ok => { let d = false; const fin = () => { if (d) return; d = true; vid.removeEventListener('seeked', s); ok(); }; const s = () => { vid.requestVideoFrameCallback ? (vid.requestVideoFrameCallback(fin), setTimeout(fin, 120)) : setTimeout(fin, 30); }; vid.addEventListener('seeked', s); setTimeout(fin, 3000); vid.currentTime = t; });
-async function runVideo(file) {
-  const id = ++job; paused = false; resetScan(); session = []; shown = null; $('stage').classList.add('file'); $('start').hidden = true; $('vctl').hidden = false; $('pause').disabled = false; $('pause').textContent = 'Pausar'; hint('Abriendo el vídeo…');
-  if (runVideo.u) URL.revokeObjectURL(runVideo.u); vid.srcObject = null; vid.src = runVideo.u = URL.createObjectURL(file);
-  try {
-    await new Promise((ok, no) => { vid.onloadeddata = ok; vid.onerror = () => no(new Error('formato')); setTimeout(() => vid.readyState >= 1 ? ok() : no(new Error('formato')), 12000); vid.load(); });
-    vid.onerror = null; await vid.play().catch(() => {}); vid.pause(); hint('Preparando el lector…'); await prepare();
-  } catch (e) { if (id !== job) return; hint(''); $('start').hidden = false; $('vctl').hidden = true; $('stText').textContent = e.message === 'formato' ? 'Este navegador no puede leer ese vídeo. Prueba con un MP4 (H.264).' : 'No se pudo cargar el lector. Comprueba la conexión.'; return; }
-  let D = vid.duration; if (!isFinite(D)) { await seek(1e6); D = vid.duration; }
-  $('prog').hidden = false; let n = 0, step;
-  for (let t = 0; t < D && id === job; t += step) {
-    while (paused && id === job) await new Promise(r => setTimeout(r, 120)); if (id !== job) return;
-    await seek(Math.min(t, D - .05)); const f = look(), s = same(f), ms = t * 1000, ok = still(f, SAME), stuck = dead && f.sig && alike(dead.sig, f.sig) > SAME && ++dead.n > 2 && dead.n % 6; if (s) { unk = null; back(f, ms); if (live.doubt) await recheck(f); } else if (live) live.gone = (live.gone || 0) + 1;
-    overlay(f, s ? label() : ''); $('prog').firstElementChild.style.width = t / D * 100 + '%'; hint(`${clock(t)} de ${clock(D)}`);
-    if (f.q && !s && !stuck) { await identify(f, ms, ok).catch(e => console.warn(e)); overlay(f, live?.seen === ms ? label() : ''); if (live?.seen !== ms && ok && (!dead || alike(dead.sig, f.sig) < SAME)) dead = { sig: f.sig, n: 0 }; }
-    if (!s && live?.seen !== ms) watch(f, ms); else unk = null;
-    step = f.q && live?.seen !== ms && !stuck ? .1 : .25;                                                 // mira más de cerca hasta reconocer la carta
-    await new Promise(r => setTimeout(r));
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('tarde'), ms))]);
+const seek = t => new Promise(ok => { let d = false; const fin = v => { if (d) return; d = true; vid.removeEventListener('seeked', s); ok(v); }; const s = () => { vid.requestVideoFrameCallback ? (vid.requestVideoFrameCallback(() => fin(true)), setTimeout(fin, 120, true)) : setTimeout(fin, 40, true); }; vid.addEventListener('seeked', s); setTimeout(fin, 4000, false); vid.currentTime = t; });
+const blank = () => { const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(vid, 0, 0, 8, 8); return x.getImageData(0, 0, 8, 8).data.every((v, i) => i % 4 === 3 || v === 0); };
+
+// Un fotograma: devuelve cuánto avanzar. Mira más de cerca hasta reconocer la carta.
+async function frame(t, D) {
+  const f = look(), s = same(f), ms = t * 1000, ok = still(f, SAME), stuck = dead && f.sig && alike(dead.sig, f.sig) > SAME && ++dead.n > 2 && dead.n % 6;
+  if (s) { unk = null; back(f, ms); if (live.doubt) await recheck(f); } else if (live) live.gone = (live.gone || 0) + 1;
+  overlay(f, s ? label() : ''); $('prog').firstElementChild.style.width = Math.min(100, t / D * 100) + '%'; hint(`${clock(t)} de ${clock(D)}`);
+  if (f.q && !s && !stuck) { await identify(f, ms, ok).catch(e => console.warn(e)); overlay(f, live?.seen === ms ? label() : ''); if (live?.seen !== ms && ok && (!dead || alike(dead.sig, f.sig) < SAME)) dead = { sig: f.sig, n: 0 }; }
+  if (!s && live?.seen !== ms) watch(f, ms); else unk = null;
+  await new Promise(r => setTimeout(r)); return f.q && live?.seen !== ms && !stuck ? .1 : .25;
+}
+const rest = async id => { while (paused && id === job) await new Promise(r => setTimeout(r, 120)); return id === job; };
+
+async function native(file, id) {
+  if (/[?&]conversor/.test(location.search)) return 0;         // solo para la prueba automática                              // con el reproductor del navegador; devuelve el segundo donde se atascó, o -1 si acabó
+  if (native.u) URL.revokeObjectURL(native.u); pic = vid; $('shot').hidden = true; vid.srcObject = null; vid.src = native.u = URL.createObjectURL(file); vid.load();
+  const meta = await new Promise(ok => { const go = v => ok(v); vid.onloadedmetadata = () => go(true); vid.onerror = () => go(false); setTimeout(go, 9000, false); });
+  vid.onerror = null; if (id !== job) return -1; if (!meta || !vid.videoWidth) return 0;
+  await within(vid.play().catch(() => {}), 2500); vid.pause(); if (vid.readyState < 2) await within(new Promise(r => vid.onloadeddata = r), 3000);   // en iPhone no hay imagen hasta que arranca
+  let D = vid.duration; if (!isFinite(D)) { await seek(1e6); D = vid.duration; } if (!(D > 0) || !isFinite(D)) return 0;
+  $('prog').hidden = false; let bad = 0, dark = 0;
+  for (let t = 0; t < D;) {
+    if (!await rest(id)) return -1; const ok = await seek(Math.min(t, Math.max(0, D - .05))); if (id !== job) return -1;
+    if (!ok && ++bad > 1) return Math.max(0, t - .5); if (ok) bad = 0; if (blank()) { if (++dark > 3 && t < 2) return 0; t += .25; continue; }
+    t += await frame(t, D);
   }
-  if (id === job) watch({}, 1e12);
+  return -1;
+}
+// Decodificador propio (ffmpeg) para lo que el navegador no abre: HEVC, AVI, MKV, WMV, vídeos dañados…
+const FF = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/';
+const ffWorker = `let core,dur=0,log='';
+onmessage=async e=>{const m=e.data;try{
+ if(m.file){importScripts('${FF}ffmpeg-core.js');core=await createFFmpegCore({mainScriptUrlOrBlob:'x#'+btoa(JSON.stringify({wasmURL:'${FF}ffmpeg-core.wasm',workerURL:''}))});
+  core.setLogger(l=>{log=(log+l.message+'\\n').slice(-4000);const d=/Duration: (\\d+):(\\d+):([\\d.]+)/.exec(l.message);if(d)dur=d[1]*3600+d[2]*60+ +d[3]});
+  core.FS.mkdir('/in');core.FS.mount(core.FS.filesystems.WORKERFS,{files:[new File([m.file],'v')]},'/in');core.FS.mkdir('/out');core.exec('-hide_banner','-i','/in/v');core.reset();postMessage({dur,ok:/Video:/.test(log),log});return}
+ core.exec('-hide_banner','-loglevel','error','-skip_loop_filter','all','-skip_frame','noref','-ss',String(m.t),'-t',String(m.n),'-i','/in/v','-an','-sn','-vf',"fps=5,scale='if(gt(iw,ih),min(1440,iw),-2)':'if(gt(iw,ih),-2,min(1440,ih))':flags=fast_bilinear",'-pix_fmt','bgr24','/out/%03d.bmp');core.reset();
+ const out=[];for(const f of core.FS.readdir('/out').filter(f=>f[0]!=='.').sort()){const b=core.FS.readFile('/out/'+f),v=new DataView(b.buffer,b.byteOffset),o=v.getUint32(10,true),w=v.getInt32(18,true),H=v.getInt32(22,true),h=Math.abs(H),st=(w*3+3)&~3,a=new Uint8ClampedArray(w*h*4);core.FS.unlink('/out/'+f);
+  for(let y=0,k=0;y<h;y++){let q=o+(H>0?h-1-y:y)*st;for(let x=0;x<w;x++,q+=3,k+=4){a[k]=b[q+2];a[k+1]=b[q+1];a[k+2]=b[q];a[k+3]=255}}out.push({w,h,a:a.buffer})}
+ postMessage({out},out.map(o=>o.a));
+}catch(x){postMessage({err:String(x&&x.message||x)})}}`;
+async function decoded(file, id, from) {
+  hint('Este vídeo necesita conversión. Preparándola (32 MB la primera vez)…'); const w = new Worker(URL.createObjectURL(new Blob([ffWorker], { type: 'text/javascript' })));
+  const ask = (m, ms) => new Promise((ok, no) => { const to = setTimeout(() => no(new Error('tiempo')), ms); w.onmessage = e => { clearTimeout(to); e.data.err ? no(new Error(e.data.err)) : ok(e.data); }; w.onerror = e => { clearTimeout(to); no(new Error(e.message || 'lector')); }; w.postMessage(m); });
+  try {
+    const info = await ask({ file }, 180000); if (id !== job) return; if (!info.ok) throw new Error('formato');
+    const c = $('shot'), x = c.getContext('2d'), D = info.dur || 1e9; let seen = 0; vid.removeAttribute('src'); vid.load(); $('prog').hidden = false;
+    let next = ask({ t: from, n: 2 }, 300000);
+    for (let t = from; t < D; t += 2) {                        // en trozos de 2 s: convierte el siguiente mientras lee este
+      hint(seen ? `Convirtiendo… ${clock(t)} de ${clock(D)}` : 'Convirtiendo los primeros segundos…'); const { out } = await next; if (id !== job) return; if (!out.length) { if (!seen) throw new Error('formato'); break; } next = t + 2 < D ? ask({ t: t + 2, n: 2 }, 300000) : null; next?.catch(() => {});
+      for (let i = 0; i < out.length; i++) {
+        if (!await rest(id)) return; const b = out[i]; if (c.width !== b.w || c.height !== b.h) { c.width = b.w; c.height = b.h; } x.putImageData(new ImageData(new Uint8ClampedArray(b.a), b.w, b.h), 0, 0); pic = c; c.hidden = false; seen++;
+        await frame(t + i / 5, D === 1e9 ? t + 2 : D);
+      }
+    }
+  } finally { w.terminate(); }
+}
+async function runVideo(file) {
+  const id = ++job; paused = false; resetScan(); session = []; shown = null; $('stage').classList.add('file'); $('start').hidden = true; $('vctl').hidden = false; $('pause').disabled = false; $('pause').textContent = 'Pausar'; hint('Abriendo el vídeo…'); navigator.wakeLock?.request('screen').catch(() => {});
+  const fail = t => { if (id !== job) return; hint(''); $('prog').hidden = $('shot').hidden = true; pic = vid; ctxO.clearRect(0, 0, ov.width, ov.height); $('start').hidden = false; $('vctl').hidden = !session.length; $('stText').textContent = t; paint(); };
+  if (!file.size) return fail('El archivo está vacío. Si está en iCloud o Drive, descárgalo primero al móvil.');
+  try { hint('Preparando el lector…'); await prepare(); } catch { return fail('No se pudo cargar el lector. Comprueba la conexión y vuelve a elegir el vídeo.'); }
+  if (id !== job) return; hint('Abriendo el vídeo…');
+  try { const at = await native(file, id).catch(e => { console.warn(e); return 0; }); if (id !== job) return; if (at >= 0) await decoded(file, id, at); }
+  catch (e) { console.warn(e); return fail(e.message === 'formato' ? 'Ese archivo no contiene un vídeo que pueda leer.' : session.length ? 'El vídeo se cortó a medias. Lo reconocido hasta ahí está guardado.' : 'No pude convertir ese vídeo. Comprueba la conexión, o prueba con un trozo más corto.'); }
+  if (id !== job) return; watch({}, 1e12);
   while (pending.size && id === job) { hint('Consultando los últimos precios…'); await Promise.race(pending); }
-  if (id !== job) return; $('prog').hidden = true; $('pause').disabled = true; n = session.reduce((a, id) => a + (/ok|wait/.test(scans.get(id)?.st) ? scans.get(id).n : 0), 0);
-  hint(n ? `Vídeo terminado: ${n} ${n === 1 ? 'carta guardada' : 'cartas guardadas'}${session.some(i => scans.get(i)?.st === 'wait') ? '. Faltan precios: llegarán con la conexión' : ''}${session.some(i => scans.get(i)?.st === 'unk') ? '. Alguna no se leyó: ponle nombre en Colección' : ''}` : 'No he reconocido ninguna carta. Graba más cerca y con buena luz.');
+  if (id !== job) return; $('prog').hidden = true; $('pause').disabled = true; const n = session.reduce((a, i) => a + (/ok|wait/.test(scans.get(i)?.st) ? scans.get(i).n : 0), 0), un = session.some(i => scans.get(i)?.st === 'unk');
+  hint(n || un ? `Vídeo terminado: ${n} ${n === 1 ? 'carta guardada' : 'cartas guardadas'}${session.some(i => scans.get(i)?.st === 'wait') ? '. Faltan precios: llegarán con la conexión' : ''}${un ? '. Alguna no se leyó: ponle nombre en Colección' : ''}` : 'Vídeo terminado sin reconocer cartas. Graba más cerca y con buena luz.');
 }
 const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 
@@ -865,10 +915,10 @@ function go(v) {
   $('scan').classList.toggle('on', v !== 'col'); $('col').classList.toggle('on', v === 'col');
   if (v === 'col') { if (was === 'cam' && camOn) stopCam(); if (was === 'file' && !$('prog').hidden && !paused) $('pause').click(); paintCol(); return; }
   if (v === mode) { paint(); return; }
-  if (v === 'file') stopCam(); else { job++; vid.removeAttribute('src'); vid.load(); }
+  if (v === 'file') stopCam(); else { job++; vid.removeAttribute('src'); vid.load(); pic = vid; $('shot').hidden = true; }
   mode = v; const c = v === 'cam'; $('stage').classList.toggle('file', !c); $('start').hidden = false; $('vctl').hidden = true; $('prog').hidden = true; hint(''); ctxO.clearRect(0, 0, ov.width, ov.height); resetScan();
   $('stTitle').textContent = c ? 'Voltea cartas y mira cuánto valen' : 'Saca las cartas de un vídeo'; $('go').textContent = c ? 'Abrir la cámara' : 'Elegir vídeo';
-  $('stText').textContent = c ? 'Pasa las cartas de una en una por delante de la cámara. Cada una se reconoce, muestra su precio y se guarda sola.' : 'Grábate pasando cartas, medio segundo o más cada una. El vídeo no sale de tu dispositivo.';
+  $('stText').textContent = c ? 'Pasa las cartas de una en una por delante de la cámara. Cada una se reconoce, muestra su precio y se guarda sola.' : 'Grábate pasando cartas, medio segundo o más cada una. Vale cualquier formato y calidad, y el vídeo no sale de tu dispositivo.';
 }
 
 /* Hojas */
@@ -953,7 +1003,8 @@ $('restore').onchange = async e => {
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 $('go').onclick = () => mode === 'cam' ? startCam() : $('file').click();
 $('other').onclick = () => $('file').click();
-$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) runVideo(f); };
+$('file').onclick = e => { e.target.value = ''; };                  // se vacía al abrir, no al elegir: en iPhone el archivo dejaría de poder leerse
+$('file').onchange = e => { const f = e.target.files[0]; if (f) runVideo(f); };
 $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Seguir' : 'Pausar'; };
 $('torch').onclick = async () => { const on = $('torch').getAttribute('aria-pressed') !== 'true'; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', on); } catch { toast('La linterna no está disponible'); } };
 $('find').onclick = findSheet; $('cfg').onclick = cfgSheet; $('more').onclick = moreSheet;
