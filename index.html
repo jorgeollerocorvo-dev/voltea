@@ -154,7 +154,7 @@ dialog::backdrop{background:#02100fcc}
     <div id="start">
      <div class="fan" aria-hidden="true"><i class="back"></i><i class="back"></i><i class="back"></i><i></i></div>
      <h1 id="stTitle">Voltea cartas y mira cuánto valen</h1>
-     <p id="stText">Pasa las cartas de una en una por delante de la cámara. Cada una se reconoce, muestra su precio y se guarda sola.</p>
+     <p id="stText">Pasa cartas por delante o enseña varias a la vez sobre la mesa. Cada una se reconoce, muestra su precio y se guarda sola.</p>
      <button class="btn main" id="go">Abrir la cámara</button>
      <input type="file" id="file" accept="video/*,.mp4,.m4v,.mov,.webm,.mkv,.avi,.3gp,.mpg,.mpeg,.ts,.wmv,.flv" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
     </div>
@@ -206,111 +206,122 @@ dialog::backdrop{background:#02100fcc}
 const Engine = (() => {
   const RATIO = 88 / 63;
 
-  // Busca el rectángulo de la carta por sus bordes rectos (Hough). Aguanta dedos tapando parte del borde.
-  function detect(g0, w, h) {
-    const n = w * h, g = new Float32Array(n);
-    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-      const i = y * w + x;
-      g[i] = (g0[i] * 4 + (g0[i - 1] + g0[i + 1] + g0[i - w] + g0[i + w]) * 2 + g0[i - w - 1] + g0[i - w + 1] + g0[i + w - 1] + g0[i + w + 1]) / 16;
-    }
-    const mag = new Float32Array(n), gx = new Float32Array(n), gy = new Float32Array(n), hist = new Int32Array(1025);
+  // Busca todas las cartas de la imagen por sus bordes rectos: líneas (Hough) -> esquinas en L -> cuadriláteros con forma de carta.
+  // Aguanta dedos tapando parte del borde, cartas montadas unas sobre otras y perspectiva moderada.
+  const T = 180, C = [], S = []; for (let t = 0; t < T; t++) { C.push(Math.cos(t * Math.PI / T)); S.push(Math.sin(t * Math.PI / T)); }
+  const adiff = (a, b) => { const d = Math.abs(a - b); return Math.min(d, T - d); };
+  const LIFT = Float32Array.from({ length: 256 }, (_, v) => 255 * (v / 255) ** .6);                      // aclara las sombras: borde negro sobre fondo oscuro
+  function detect(g1, w, h, max = 12) {
+    const g0 = new Float32Array(g1.length); for (let i = 0; i < g0.length; i++) g0[i] = LIFT[g1[i]];
+    const n = w * h, g = new Float32Array(n), dir = new Uint8Array(n).fill(255), faint = new Uint8Array(n).fill(255), hist = new Int32Array(1025), gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; g[i] = (g0[i] * 4 + (g0[i - 1] + g0[i + 1] + g0[i - w] + g0[i + w]) * 2 + g0[i - w - 1] + g0[i - w + 1] + g0[i + w - 1] + g0[i + w + 1]) / 16; }
     for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
-      const i = y * w + x;
-      const a = g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1];
-      const b = g[i + w - 1] + 2 * g[i + w] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - w] - g[i - w + 1];
-      const m = Math.hypot(a, b); gx[i] = a; gy[i] = b; mag[i] = m; hist[Math.min(1024, m | 0)]++;
+      const i = y * w + x, a = g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1], b = g[i + w - 1] + 2 * g[i + w] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - w] - g[i - w + 1], m = Math.sqrt(a * a + b * b);
+      gx[i] = a; gy[i] = b; mag[i] = m; hist[Math.min(1024, m | 0)]++;
     }
-    let acc = 0, th = 1024; const want = n * 0.22;
-    while (th > 0 && acc < want) acc += hist[th--];
-    th = Math.min(90, Math.max(22, th));
-    const T = 90, D = Math.ceil(Math.hypot(w, h)), R = 2 * D + 1, H = new Uint16Array(T * R);
-    const C = [], S = []; for (let t = 0; t < T; t++) { C.push(Math.cos(t * Math.PI / T)); S.push(Math.sin(t * Math.PI / T)); }
-    const dir = new Uint8Array(n).fill(255);
+    let acc = 0, th = 1024; const want = n * .22; while (th > 0 && acc < want) acc += hist[th--]; th = Math.min(80, Math.max(20, th));
+    const D = Math.ceil(Math.sqrt(w * w + h * h)), R = 2 * D + 1, H = new Uint16Array(T * R);
     for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
-      const i = y * w + x, m = mag[i]; if (m < th) continue;
-      const ax = Math.abs(gx[i]), ay = Math.abs(gy[i]);
-      const o = ax > ay * 2.4 ? 1 : ay > ax * 2.4 ? w : (gx[i] * gy[i] > 0 ? w + 1 : w - 1);
+      const i = y * w + x, m = mag[i]; if (m < 10) continue; const ax = Math.abs(gx[i]), ay = Math.abs(gy[i]), o = ax > ay * 2.4 ? 1 : ay > ax * 2.4 ? w : (gx[i] * gy[i] > 0 ? w + 1 : w - 1);
       if (m < mag[i - o] || m <= mag[i + o]) continue;
-      let t = Math.round(Math.atan2(gy[i], gx[i]) * T / Math.PI); t = ((t % T) + T) % T; dir[i] = t;
-      for (let k = -2; k <= 2; k++) { const q = (t + k + T) % T; H[q * R + Math.round(x * C[q] + y * S[q]) + D]++; }
+      let t = Math.round(Math.atan2(gy[i], gx[i]) * T / Math.PI); t = ((t % T) + T) % T; faint[i] = t; if (m < th) continue; dir[i] = t; for (let k = -4; k <= 4; k++) { const q = (t + k + T) % T; H[q * R + Math.round(x * C[q] + y * S[q]) + D]++; }
     }
-    const min = Math.min(w, h) * 0.12, pk = [];
-    for (let t = 0; t < T; t++) for (let r = 0; r < R; r++) { const v = H[t * R + r]; if (v > min) pk.push([v, t, r - D]); }
-    pk.sort((a, b) => b[0] - a[0]);
-    const L = [];
+    // Líneas fuertes, separadas en verticales y horizontales
+    const min = Math.min(w, h) * .085, pk = []; for (let t = 0; t < T; t++) for (let r = 0; r < R; r++) { const v = H[t * R + r]; if (v > min) pk.push([v, t, r - D]); } pk.sort((a, b) => b[0] - a[0]);
+    const V = [], Z = [];
     for (const [v, t, r] of pk) {
-      if (L.length >= 40) break;
-      let dup = false;
-      for (const l of L) {
-        let dt = Math.abs(l.t - t), rr = r; if (dt > T / 2) { dt = T - dt; rr = -r; }
-        if (dt <= 3 && Math.abs(l.r - rr) <= 2.5) { dup = true; break; }
-      }
-      if (!dup) L.push({ v, t, r, c: C[t], s: S[t] });
+      const vert = t < 45 || t >= 135, L = vert ? V : Z; if (L.length >= 60) { if (V.length >= 60 && Z.length >= 60) break; continue; }
+      let dup = false; for (const l of L) { let dt = Math.abs(l.t - t), rr = r; if (dt > T / 2) { dt = T - dt; rr = -r; }
+        const cx = w / 2, cy = h / 2; if (dt <= 5 && Math.abs((l.r - l.c * cx - l.s * cy) - (dt === Math.abs(l.t - t) ? 1 : -1) * (r - C[t] * cx - S[t] * cy)) <= 2 && dt <= 2 || dt <= 3 && Math.abs(l.r - rr) <= 2.2) { dup = true; break; } }
+      if (!dup) L.push({ t, r, c: C[t], s: S[t] });
     }
-    const adiff = (a, b) => { const d = Math.abs(a - b); return Math.min(d, T - d); };
-    const X = (a, b) => { const d = a.c * b.s - a.s * b.c; return [(a.r * b.s - b.r * a.s) / d, (a.c * b.r - b.c * a.r) / d]; };
-    const pairs = [];
-    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
-      if (adiff(L[i].t, L[j].t) > 4) continue;
-      const flip = Math.abs(L[i].t - L[j].t) > T / 2, d = Math.abs(L[i].r - (flip ? -L[j].r : L[j].r));
-      if (d > Math.min(w, h) * 0.16) pairs.push([L[i], L[j], d, L[i].t]);
-    }
-    const support = (p, q, l) => {
-      let ok = 0; const N = 22;
+    // Apoyo acumulado a lo largo de cada línea: comprobar un lado cuesta dos lecturas
+    for (const l of V.concat(Z)) {
+      const N = 2 * D + 1, P = l.p = new Uint16Array(N + 1), vert = Math.abs(l.c) > Math.abs(l.s);
       for (let k = 0; k < N; k++) {
-        const f = 0.07 + 0.86 * k / (N - 1), x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f;
-        for (let o = -1; o <= 1; o++) {
-          const xx = Math.round(x + l.c * o), yy = Math.round(y + l.s * o);
-          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-          const t = dir[yy * w + xx]; if (t !== 255 && adiff(t, l.t) <= 5) { ok++; break; }
-        }
+        const u = k - D, x = l.r * l.c - u * l.s, y = l.r * l.s + u * l.c; let hit = 0;
+        if (x > 1 && y > 1 && x < w - 2 && y < h - 2) { const xi = Math.round(x), yi = Math.round(y); for (let o = -1; o <= 1 && !hit; o++) { const e = dir[vert ? yi * w + xi + o : (yi + o) * w + xi]; if (e !== 255 && adiff(e, l.t) <= 9) hit = 1; } }
+        P[k + 1] = P[k] + hit;
       }
-      return ok / N;
-    };
-    let best = null;
-    for (const P of pairs) for (const Q of pairs) {            // P: arriba/abajo, Q: lados
-      const k = P[2] / Q[2]; if (k < 1.2 || k > 1.62) continue;
-      if (Math.abs(adiff(P[3], Q[3]) - T / 2) > 5) continue;
-      const area = P[2] * Q[2] / n; if (area < 0.06) continue;
-      const bonus = 0.5 * Math.log(area) - 0.5 * Math.abs(k - RATIO);
-      if (best && 1 + bonus <= best.score) continue;
-      const a = X(P[0], Q[0]), b = X(P[0], Q[1]), c = X(P[1], Q[1]), d = X(P[1], Q[0]), m = 0.04 * w;
-      if ([a, b, c, d].some(p => p[0] < -m || p[1] < -m || p[0] > w + m || p[1] > h + m)) continue;
-      const s = [support(a, b, P[0]), support(c, d, P[1]), support(b, c, Q[1]), support(a, d, Q[0])].sort((x, y) => x - y);
-      if (s[0] < 0.22 || s[1] < 0.45) continue;
-      const mean = (s[0] + s[1] + s[2] + s[3]) / 4; if (mean < 0.58) continue;
-      const score = mean + bonus;
-      if (!best || score > best.score) best = { score, mean, q: [a, b, c, d] };
     }
-    if (!best) return null;
-    // Ajuste fino: cada lado se mueve unos píxeles hasta el borde exterior mejor apoyado (el marco interior de la carta engaña)
-    const cen = [0, 1].map(i => best.q.reduce((z, p) => z + p[i], 0) / 4), out = Math.max(4, Math.round(Math.hypot(best.q[1][0] - best.q[2][0], best.q[1][1] - best.q[2][1]) * .055));
-    const fine = best.q.map((p, i) => {
-      const q = best.q[(i + 1) % 4], len = Math.hypot(q[0] - p[0], q[1] - p[1]); let nx = (q[1] - p[1]) / len, ny = (p[0] - q[0]) / len;
-      if (nx * (p[0] - cen[0]) + ny * (p[1] - cen[1]) < 0) { nx = -nx; ny = -ny; }
-      let top = null;
-      for (let o1 = -3; o1 <= out; o1++) for (let o2 = Math.max(-3, o1 - 6); o2 <= Math.min(out, o1 + 6); o2++) {
-        const x1 = p[0] + nx * o1, y1 = p[1] + ny * o1, dx = q[0] + nx * o2 - x1, dy = q[1] + ny * o2 - y1; let t = Math.round(Math.atan2(dx, -dy) * T / Math.PI); t = ((t % T) + T) % T;
-        let v = 0;
-        for (let k = 0; k < 26; k++) {
-          const f = .06 + .88 * k / 25, x = x1 + dx * f, y = y1 + dy * f; let g = 0;
-          for (let o = -1; o <= 1 && g < 1; o++) { const xx = Math.round(x + nx * o), yy = Math.round(y + ny * o); if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const e = dir[yy * w + xx]; if (e !== 255 && adiff(e, t) <= 5) g = Math.max(g, o ? .6 : 1); }
-          v += g;
+    const at = (l, p) => Math.round(-p[0] * l.s + p[1] * l.c) + D;
+    const sup = (l, p, q, cut = .06) => { let a = at(l, p), b = at(l, q); if (a > b) [a, b] = [b, a]; const m = (b - a) * cut; a = Math.max(0, Math.round(a + m)); b = Math.min(2 * D, Math.round(b - m)); return b > a ? (l.p[b + 1] - l.p[a]) / (b - a + 1) : 0; };
+    const X = (a, b) => { const d = a.c * b.s - a.s * b.c; return [(a.r * b.s - b.r * a.s) / d, (a.c * b.r - b.c * a.r) / d]; };
+    // Esquinas en L: a qué lados salen los bordes desde cada cruce
+    const len = Math.max(12, Math.min(w, h) * .07), nz = Z.length, nv = V.length, cr = new Array(nz * nv), kind = new Uint8Array(nz * nv);
+    for (let i = 0; i < nz; i++) for (let j = 0; j < nv; j++) {
+      const d = adiff(Z[i].t, V[j].t); if (Math.abs(d - T / 2) > 14) continue; const p = X(Z[i], V[j]); if (p[0] < -w * .05 || p[1] < -h * .05 || p[0] > w * 1.05 || p[1] > h * 1.05) continue; cr[i * nv + j] = p;
+      const arm = (l, dx, dy) => { const q0 = [p[0] + dx * len * .22, p[1] + dy * len * .22], q = [p[0] + dx * len, p[1] + dy * len]; return sup(l, q0, q, 0) > .45; };
+      const zx = Z[i].s > 0 ? Z[i].s : -Z[i].s, zy = Z[i].s > 0 ? -Z[i].c : Z[i].c, vx = V[j].c > 0 ? -V[j].s : V[j].s, vy = V[j].c > 0 ? V[j].c : -V[j].c;
+      kind[i * nv + j] = (arm(Z[i], zx, zy) ? 1 : 0) | (arm(Z[i], -zx, -zy) ? 2 : 0) | (arm(V[j], vx, vy) ? 4 : 0) | (arm(V[j], -vx, -vy) ? 8 : 0);   // 1 derecha, 2 izquierda, 4 abajo, 8 arriba
+    }
+    const isTL = k => (k & 5) === 5, isTR = k => (k & 6) === 6, isBL = k => (k & 9) === 9, isBR = k => (k & 10) === 10, dist = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
+    const minSide = Math.min(w, h) * .11, cand = [];
+    for (let i = 0; i < nz; i++) for (let j = 0; j < nv; j++) {
+      const a = cr[i * nv + j]; if (!a) continue; const tl = isTL(kind[i * nv + j]);
+      for (let j2 = 0; j2 < nv; j2++) {
+        const b = cr[i * nv + j2]; if (!b || b[0] - a[0] < minSide) continue; const tr = isTR(kind[i * nv + j2]); if (!tl && !tr) continue; const wt = dist(a, b);
+        for (let i2 = 0; i2 < nz; i2++) {
+          const d = cr[i2 * nv + j]; if (!d || d[1] - a[1] < minSide) continue; const c = cr[i2 * nv + j2]; if (!c || c[1] - b[1] < minSide || c[0] - d[0] < minSide) continue;
+          const good = tl + tr + isBL(kind[i2 * nv + j]) + isBR(kind[i2 * nv + j2]); if (good < 3) continue;
+          const wb = dist(d, c), hl = dist(a, d), hr = dist(b, c), W = (wt + wb) / 2, Hh = (hl + hr) / 2, k = Hh / W, up = k > 1; if ((up ? k : 1 / k) < 1.14 || (up ? k : 1 / k) > (up ? 1.68 : 1.9)) continue;
+          if (Math.max(wt, wb) / Math.min(wt, wb) > 1.45 || Math.max(hl, hr) / Math.min(hl, hr) > 1.45) continue;
+          const s = [sup(Z[i], a, b), sup(V[j2], b, c), sup(Z[i2], d, c), sup(V[j], a, d)].sort((x, y) => x - y); if (s[0] < .25 || s[1] < .5) continue; const mean = (s[0] + s[1] + s[2] + s[3]) / 4; if (mean < .62) continue;
+          const area = W * Hh; cand.push({ q: [a, b, c, d], mean, area, up, score: mean + .2 * Math.log(area / n) + .05 * good - .35 * Math.abs((up ? k : 1 / k) - RATIO), cx: (a[0] + b[0] + c[0] + d[0]) / 4, cy: (a[1] + b[1] + c[1] + d[1]) / 4 });
         }
-        v = v / 26 + .014 * (o1 + o2) / 2; if (!top || v > top.v) top = { v, l: [[x1, y1], [x1 + dx, y1 + dy]] };
       }
-      return top.l;
+    }
+    cand.sort((x, y) => y.score - x.score); if (cand.length > 4000) cand.length = 4000;
+    const box = c => { const x = c.q.map(p => p[0]), y = c.q.map(p => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+    const over = (p, q) => { const a = p.b, b = q.b, i = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])); return i / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])); };
+    for (const c of cand) c.b = box(c);
+    const near = (o, c) => Math.abs(o.cx - c.cx) + Math.abs(o.cy - c.cy) < 5 && Math.abs(Math.sqrt(o.area) - Math.sqrt(c.area)) < 6, solid = []; for (const c of [...cand].sort((x, y) => y.mean - x.mean)) { if (solid.length >= 220 || c.mean < .72) break; if (!solid.some(o => near(o, c))) solid.push(c); }
+    const top = []; for (const c of cand) { if (top.length >= 160) break; if (top.some(o => near(o, c))) continue; top.push(c); }
+    // Un bloque de 2x2 o 3x3 cartas también tiene forma de carta: si dentro caben varias cartas enteras, se descarta el bloque
+    const out = []; for (const c of top) {
+      if (out.length >= max) break; if (out.some(o => over(o, c) > .22)) continue;
+      const ins = solid.filter(o => o !== c && o.up === c.up && o.area < c.area * .4 && o.area > c.area * .06 && o.b[0] > c.b[0] - 6 && o.b[1] > c.b[1] - 6 && o.b[2] < c.b[2] + 6 && o.b[3] < c.b[3] + 6), sep = []; for (const o of ins) if (!sep.some(q => over(q, o) > .15)) sep.push(o);
+      if (sep.length >= 2) continue;
+      const [a, b, e, d] = c.q, mid = c.up ? V : Z, [p0, p1, q0, q1] = c.up ? [a, b, d, e] : [a, d, b, e];                    // una carta no tiene bordes que la crucen entera de punta a punta: eso es la separación entre dos
+      if (mid.some(l => { const cut = (p, q) => { const x = l.c * p[0] + l.s * p[1] - l.r, y = l.c * q[0] + l.s * q[1] - l.r; return x * y < 0 ? x / (x - y) : -1; }, u = cut(p0, p1), v = cut(q0, q1); if (u < .22 || u > .78 || v < .22 || v > .78) return false; return sup(l, [p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u], [q0[0] + (q1[0] - q0[0]) * v, q0[1] + (q1[1] - q0[1]) * v]) > .6; })) continue;
+      out.push(c);
+    }
+    // Con poco contraste solo se ve un recuadro interior (dibujo, texto o marco): se deduce la carta entera y se comprueba con bordes débiles
+    const res = [], ratio = q => (dist(q[0], q[3]) + dist(q[1], q[2])) / (dist(q[0], q[1]) + dist(q[3], q[2])); for (const c of out) {
+      const k0 = ratio(c.q), f = homography(c.q), alts = [], raw = [];
+      for (const [u0, v0, u1, v1] of PARTS) {
+        const want = RATIO * (v1 - v0) / (u1 - u0); if (Math.abs(Math.log(k0 / want)) > .13) continue; const U = u => (u - u0) / (u1 - u0), Vv = v => (v - v0) / (v1 - v0), q = [f(U(0), Vv(0)), f(U(1), Vv(0)), f(U(1), Vv(1)), f(U(0), Vv(1))];
+        if (q.some(p => p[0] < -w * .06 || p[1] < -h * .06 || p[0] > w * 1.06 || p[1] > h * 1.06)) continue; if (!c.up) raw.push({ q, v: -Math.abs(Math.log(k0 / want)) }); const e = refine(q, faint, w, h, .03), o = e.s.slice().sort((a, b) => a - b), mean = (o[0] + o[1] + o[2] + o[3]) / 4;
+        if (o[0] > .25 && o[1] > .4 && mean > .5 && Math.abs(Math.log(ratio(e.q) / RATIO)) < .16) alts.push({ q: e.q, mean, v: mean - Math.abs(Math.log(ratio(e.q) / RATIO)) });
+      }
+      alts.sort((a, b) => b.v - a.v); let q = refine(c.q, dir, w, h, .05).q, mean = c.mean, keep = [];
+      if (!c.up) { if (alts[0]) { q = alts.shift().q; mean = .73; } else { raw.sort((a, b) => b.v - a.v); if (raw[0]) { q = raw[0].q; mean = .6; alts.push(...raw.slice(1)); } else if (c.mean < .85) continue; } }
+      for (const a of alts) if (keep.length < 2 && ![q, ...keep].some(o => Math.max(...o.map((p, i) => dist(p, a.q[i]))) < dist(q[0], q[3]) * .025)) keep.push(a.q);
+      const o = { q: turn(q), alts: keep, mean, up: c.up }; o.b = box(o); if (!res.some(x => over(x, o) > .25)) res.push(o);
+    }
+    return res;
+  }
+  // Partes de una carta que forman un rectángulo por sí solas: [izquierda, arriba, derecha, abajo] en proporción
+  const PARTS = [[.045, .034, .955, .966], [.045, .034, .955, .93], [.055, .11, .945, .93], [.055, .11, .945, .966], [.06, .11, .94, .56], [.045, .034, .955, .56], [.055, .565, .945, .93], [.055, .565, .945, .966], [.055, .62, .945, .93]];
+  const turn = ([a, b, c, d]) => Math.hypot(a[0] - b[0], a[1] - b[1]) > Math.hypot(b[0] - c[0], b[1] - c[1]) ? [d, a, b, c] : [a, b, c, d];   // tumbada
+  // Ajuste fino: cada lado se mueve unos píxeles hasta el borde exterior mejor apoyado (el marco interior de la carta engaña)
+  function refine(q0, dir, w, h, reach) {
+    const cen = [0, 1].map(i => q0.reduce((z, p) => z + p[i], 0) / 4), big = Math.max(Math.hypot(q0[1][0] - q0[2][0], q0[1][1] - q0[2][1]), Math.hypot(q0[1][0] - q0[0][0], q0[1][1] - q0[0][1])), out = Math.max(3, Math.round(big * reach)), sides = [];
+    const fine = q0.map((p, i) => {
+      const q = q0[(i + 1) % 4], len = Math.hypot(q[0] - p[0], q[1] - p[1]); let nx = (q[1] - p[1]) / len, ny = (p[0] - q[0]) / len, top = null; if (nx * (p[0] - cen[0]) + ny * (p[1] - cen[1]) < 0) { nx = -nx; ny = -ny; }
+      for (let o1 = -Math.min(out, reach < .04 ? out : 3); o1 <= out; o1++) for (let o2 = Math.max(-out, o1 - 5); o2 <= Math.min(out, o1 + 5); o2++) {
+        const x1 = p[0] + nx * o1, y1 = p[1] + ny * o1, dx = q[0] + nx * o2 - x1, dy = q[1] + ny * o2 - y1; let t = Math.round(Math.atan2(dx, -dy) * T / Math.PI), v = 0; t = ((t % T) + T) % T;
+        for (let k = 0; k < 26; k++) { const f = .06 + .88 * k / 25, x = x1 + dx * f, y = y1 + dy * f; let g = 0; for (let o = -1; o <= 1 && g < 1; o++) { const xx = Math.round(x + nx * o), yy = Math.round(y + ny * o); if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const e = dir[yy * w + xx]; if (e !== 255 && adiff(e, t) <= 10) g = Math.max(g, o ? .6 : 1); } v += g; }
+        v /= 26; const z = v + (reach < .04 ? .04 : .16) / out * (o1 + o2) / 2; if (!top || z > top.z) top = { z, v, l: [[x1, y1], [x1 + dx, y1 + dy]] };
+      }
+      sides.push(top.v); return top.l;
     });
     const meet = ([p, q], [u, v]) => { const a1 = q[1] - p[1], b1 = p[0] - q[0], c1 = a1 * p[0] + b1 * p[1], a2 = v[1] - u[1], b2 = u[0] - v[0], c2 = a2 * u[0] + b2 * u[1], z = a1 * b2 - a2 * b1; return [(c1 * b2 - c2 * b1) / z, (a1 * c2 - a2 * c1) / z]; };
-    let [a, b, c, d] = fine.map((l, i) => meet(fine[(i + 3) % 4], l));                                      // primero el borde superior, en sentido horario
-    const up = Math.abs(a[1] + b[1] - c[1] - d[1]) > Math.abs(a[0] + b[0] - c[0] - d[0]);
-    if (up ? a[1] + b[1] > c[1] + d[1] : a[0] + b[0] < c[0] + d[0]) [a, b, c, d] = [d, c, b, a];
-    if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) < 0) [a, b, c, d] = [b, a, d, c];
-    return { q: [a, b, c, d], mean: best.mean };
+    return { q: fine.map((l, i) => meet(fine[(i + 3) % 4], l)), s: sides };                                 // primero el borde superior, en sentido horario
   }
 
-  const grow = q => { const f = homography(q); return [f(-.05, -.038), f(1.05, -.038), f(1.05, 1.038), f(-.05, 1.038)]; };   // del marco interior al borde real de la carta
   const rot180 = q => [q[2], q[3], q[0], q[1]];
+  const grow = q => { const f = homography(q); return [f(-.05, -.038), f(1.05, -.038), f(1.05, 1.038), f(-.05, 1.038)]; };   // del marco interior al borde real de la carta
 
   function homography([a, b, c, d]) {                          // cuadrado unidad -> cuadrilátero
     const dx1 = b[0] - c[0], dx2 = d[0] - c[0], sx = a[0] - b[0] + c[0] - d[0];
@@ -622,49 +633,49 @@ let ready; const prepare = () => ready ||= (async () => {
 // toDataURL y no el lienzo: así se evita canvas.toBlob, que el navegador puede aplazar 1 s si la página está ocupada
 const read = (w, c) => Promise.race([w.recognize(c.toDataURL()).then(r => r.data), new Promise((_, no) => setTimeout(() => no(new Error('lector')), 10000))]);
 
-/* Fotograma: región visible -> lienzos */
-const vid = $('vid'), ov = $('ov'), ctxO = ov.getContext('2d');
-const cSmall = document.createElement('canvas'), ctxS = cSmall.getContext('2d', { willReadFrequently: true });
-const cFull = document.createElement('canvas'), ctxF = cFull.getContext('2d', { willReadFrequently: true });
-let pic = vid;                                                 // de dónde salen los fotogramas: el vídeo o el lienzo del decodificador propio
-function region() {                                            // zona visible; se trabaja como mucho a 1920 px, aunque el vídeo sea 4K u 8K
+/* Fotograma: imagen + cartas detectadas en ella */
+const vid = $('vid'), ov = $('ov'), ctxO = ov.getContext('2d'), shotC = $('shot'), ctxShot = shotC.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); return { c, x }; };
+const small = mk(), camFull = mk();
+const size = (c, w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
+function region(pic, cap) {                                    // zona visible y escala de trabajo
   const vw = pic.videoWidth || pic.width, vh = pic.videoHeight || pic.height, b = $('stage'), W = b.clientWidth, H = b.clientHeight, file = mode === 'file';
-  const k = (file ? Math.min : Math.max)(W / vw, H / vh), sw = file ? vw : W / k, sh = file ? vh : H / k, m = Math.min(1, 1920 / Math.max(sw, sh));
-  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, w: sw * m, h: sh * m, k: k / m, ox: file ? (W - vw * k) / 2 : 0, oy: file ? (H - vh * k) / 2 : 0, W, H };
+  const k = (file ? Math.min : Math.max)(W / vw, H / vh), sw = file ? vw : W / k, sh = file ? vh : H / k, m = Math.min(1, cap / Math.max(sw, sh));
+  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, w: Math.round(sw * m), h: Math.round(sh * m), k: k / m, ox: file ? (W - vw * k) / 2 : 0, oy: file ? (H - vh * k) / 2 : 0, W, H };
 }
 const halves = (a, b) => Math.min(Engine.corr(a[0], b[0]), Engine.corr(a[1], b[1])), alike = (a, b) => Math.max(halves(a.in, b.in), halves(a.out, b.in), halves(a.in, b.out)), SAME = .66;            // medido: misma carta >= 0,72; cartas distintas <= 0,59
-function look() {                                              // detección en pequeño; devuelve el cuadrilátero en píxeles de la región
-  const r = region(), k = 260 / Math.max(r.w, r.h), w = Math.round(r.w * k), h = Math.round(r.h * k);
-  if (cSmall.width !== w || cSmall.height !== h) { cSmall.width = w; cSmall.height = h; }
-  ctxS.drawImage(pic, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h); const d = ctxS.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-  for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  const f = Engine.detect(g, w, h); let q = f && f.q.map(p => [p[0] / k, p[1] / k]), guess = false;
-  if (!q && mode === 'cam') { q = guide(r).map(p => [(p[0] - r.ox) / r.k, (p[1] - r.oy) / r.k]); guess = true; }
-  const qs = q && q.map(p => [p[0] * k, p[1] * k]), print = z => [[.11, .5], [.5, .89]].map(([a, b]) => Engine.norm(Engine.crop(ctxS, z, [.08, a, .92, b], 12, 8))), sig = q && { in: print(qs), out: print(Engine.grow(qs)) };   // huella: mitad del dibujo y mitad del texto
-  return { r, q, guess, sig };
-}
-const full = r => { const w = Math.round(r.w), h = Math.round(r.h); if (cFull.width !== w || cFull.height !== h) { cFull.width = w; cFull.height = h; } ctxF.drawImage(pic, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h); };
 const guide = r => { const h = Math.min(r.H - 130, (r.W - 48) * Engine.RATIO), w = h / Engine.RATIO, x = (r.W - w) / 2, y = 62 + (r.H - 62 - 44 - h) / 2; return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; };
+const boxOf = q => { const x = q.map(p => p[0]), y = q.map(p => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+const overlap = (a, b) => { const i = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])); return i / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])); };
+// pic: vídeo o lienzo. full: lienzo a tamaño de trabajo ya dibujado, o null para dibujarlo solo si hace falta (cámara)
+function look(pic, r, full, now, res) {
+  const k = res / Math.max(r.w, r.h), w = Math.round(r.w * k), h = Math.round(r.h * k), x = small.x; size(small.c, w, h);
+  if (full) x.drawImage(full.c, 0, 0, w, h); else x.drawImage(pic, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+  const print = q => [[.11, .5], [.5, .89]].map(([a, b]) => Engine.norm(Engine.crop(x, q, [.08, a, .92, b], 12, 8))), one = (q, mean, guess, alts = []) => ({ q: q.map(p => [p[0] / k, p[1] / k]), alts: alts.map(a => a.map(p => [p[0] / k, p[1] / k])), sig: { in: print(q), out: print(Engine.grow(q)) }, mean, guess });
+  const f = { r, now, ctx: full ? full.x : null, pic, qs: Engine.detect(g, w, h).map(o => one(o.q, o.mean, false, o.alts)) };
+  f.at = q => { const z = q.map(p => [p[0] * k, p[1] * k]); return { in: print(z), out: print(Engine.grow(z)) }; };
+  f.guide = () => one(guide(r).map(p => [(p[0] - r.ox) / r.k * k, (p[1] - r.oy) / r.k * k]), 0, true); return f;
+}
+const need = f => { if (!f.ctx) { size(camFull.c, f.r.w, f.r.h); camFull.x.drawImage(f.pic, f.r.sx, f.r.sy, f.r.sw, f.r.sh, 0, 0, f.r.w, f.r.h); f.ctx = camFull.x; } return f.ctx; };
 
-function overlay(f, label) {
-  const dpr = Math.min(2, devicePixelRatio || 1), W = f.r.W, H = f.r.H; if (ov.width !== W * dpr) { ov.width = W * dpr; } if (ov.height !== H * dpr) ov.height = H * dpr;
-  ctxO.setTransform(dpr, 0, 0, dpr, 0, 0); ctxO.clearRect(0, 0, W, H); ctxO.lineJoin = 'round';
-  const poly = (q, dash) => { ctxO.setLineDash(dash || []); ctxO.beginPath(); q.forEach((p, i) => i ? ctxO.lineTo(...p) : ctxO.moveTo(...p)); ctxO.closePath(); ctxO.stroke(); };
-  if (!f.q || f.guess) { if (mode === 'cam') { ctxO.strokeStyle = '#eef5eecc'; ctxO.lineWidth = 2; poly(guide(f.r), [14, 10]); } if (!label) return; }
-  const q = f.q?.map(p => [p[0] * f.r.k + f.r.ox, p[1] * f.r.k + f.r.oy]); if (!q) return;
-  if (!f.guess) { ctxO.strokeStyle = label ? '#ff6b3d' : '#eef5ee'; ctxO.lineWidth = 4; poly(q); }
-  if (label) {                                                 // precio pegado a la carta
-    const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4; ctxO.font = '750 30px Archivo, sans-serif'; const w = ctxO.measureText(label).width + 32, x = Math.max(8, Math.min(W - w - 8, cx - w / 2)), y = Math.max(66, Math.min(H - 90, cy + 6));
-    ctxO.fillStyle = '#ff6b3d'; ctxO.beginPath(); ctxO.roundRect ? ctxO.roundRect(x, y, w, 48, 14) : ctxO.rect(x, y, w, 48); ctxO.fill(); ctxO.fillStyle = '#1d0a03'; ctxO.textBaseline = 'middle'; ctxO.fillText(label, x + 16, y + 25);
+function overlay(r, show, guideOn) {
+  const dpr = Math.min(2, devicePixelRatio || 1), W = r.W, H = r.H; size(ov, W * dpr, H * dpr);
+  ctxO.setTransform(dpr, 0, 0, dpr, 0, 0); ctxO.clearRect(0, 0, W, H); ctxO.lineJoin = 'round'; const poly = (q, dash) => { ctxO.setLineDash(dash || []); ctxO.beginPath(); q.forEach((p, i) => i ? ctxO.lineTo(...p) : ctxO.moveTo(...p)); ctxO.closePath(); ctxO.stroke(); };
+  if (guideOn) { ctxO.strokeStyle = '#eef5eecc'; ctxO.lineWidth = 2; poly(guide(r), [14, 10]); }
+  for (const { q: q0, label, guess } of show) {
+    const q = q0.map(p => [p[0] * r.k + r.ox, p[1] * r.k + r.oy]), b = boxOf(q); if (!guess) { ctxO.strokeStyle = label ? '#ff6b3d' : '#eef5ee'; ctxO.lineWidth = b[2] - b[0] < 130 ? 2.5 : 4; poly(q); } if (!label) continue;
+    const fs = Math.max(13, Math.min(30, (b[2] - b[0]) * .17)), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2; ctxO.font = `750 ${fs}px Archivo, sans-serif`; const w = ctxO.measureText(label).width + fs, h = fs * 1.6, x = Math.max(4, Math.min(W - w - 4, cx - w / 2)), y = Math.max(4, Math.min(H - h - 4, cy));   // precio pegado a la carta
+    ctxO.fillStyle = '#ff6b3d'; ctxO.beginPath(); ctxO.roundRect ? ctxO.roundRect(x, y, w, h, fs * .45) : ctxO.rect(x, y, w, h); ctxO.fill(); ctxO.fillStyle = '#1d0a03'; ctxO.textBaseline = 'middle'; ctxO.fillText(label, x + fs / 2, y + h / 2 + 1);
   }
 }
 
 /* Reconocer: nombre -> ediciones -> edición exacta */
 const A = [.028, .103], TRY = [[0, 'dark', A], [0, 'light', [.03, .09]], [0, 'dark', [.043, .102]], [0, 'light', A], [0, 'dark', [.02, .085]], [1, 'dark', A], [1, 'light', [.03, .09]], [0, 'light', [.02, .085]], [0, 'light', [.03, .09], 1], [0, 'dark', A, 1]];   // [girada, tinta, franja, ampliar]
-let lastOk = 0, pos = 0, posSig = null; const asked = new Map();
-async function readTitle(w, q0, [rot, ink, [y0, y1], big]) {
+let lastOk = 0; const asked = new Map();
+async function readTitle(w, ctx, q0, [rot, ink, [y0, y1], big]) {
   const q = rot ? Engine.rot180(q0) : big ? Engine.grow(q0) : q0, W = 460, H = Math.round((y1 - y0) * 666);                      // más pequeño = lectura más rápida
-  const d = await read(w, Engine.textCanvas(Engine.crop(ctxF, q, [.06, y0, .84, y1], W, H), W, H, ink));
+  const d = await read(w, Engine.textCanvas(Engine.crop(ctx, q, [.06, y0, .84, y1], W, H), W, H, ink));
   const m = names.match(d.text); if (m && m.key.length < 6 && d.confidence < 60) m.sim -= .25;          // nombres cortos: casualidad fácil
   return { m, text: d.text.trim(), conf: d.confidence, q };
 }
@@ -673,9 +684,9 @@ const weak = m => m && m.sim >= .74 && m.gap > .02;
 
 // Lo que hace falta para saber la edición se recorta al momento; así la cámara puede seguir con la carta siguiente
 const G = [16, 22];
-function snapshot(q) {
-  const line = (u0, u1, W) => Engine.textCanvas(Engine.crop(ctxF, q, [u0, .925, u1, .988], W, 110), W, 110, 'auto');
-  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), me: Engine.norm(Engine.crop(ctxF, q, [0, 0, 1, 1], ...G)) };
+function snapshot(ctx, q) {
+  const line = (u0, u1, W) => Engine.textCanvas(Engine.crop(ctx, q, [u0, .925, u1, .988], W, 110), W, 110, 'auto');
+  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), me: Engine.norm(Engine.crop(ctx, q, [0, 0, 1, 1], ...G)) };
 }
 const fix = s => s.replace(/O/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/Z/g, '2').replace(/B/g, '8');
 const tokens = async c => { const t = await read(ocr.foot, c).then(d => d.text.toUpperCase()).catch(() => ''), k = t.replace(/[^A-Z0-9/]+/g, ' ').split(' ').filter(Boolean).map(fix); return { sets: new Set(k), nums: new Set(k.map(x => x.split('/')[0].replace(/^0+/, ''))) }; };
@@ -702,69 +713,98 @@ const dcache = new Map(); const desc = (u, [w, h]) => {
   return dcache.get(u);
 };
 
-/* Estado del escaneo: qué carta está delante y cuándo es una nueva */
-let pending = new Set();
-let live = null, votes = new Map(), busy = false, miss = 0, alt = null, prev = null, dead = null;
-const resetScan = () => { live = prev = dead = null; votes.clear(); lastOk = miss = 0; alt = posSig = unk = null; };
-const still = (f, min) => { const p = prev; prev = f.sig; return p && f.sig && alike(p, f.sig) > min; };   // la carta ya no se mueve
-async function identify(f, now, deep) {
-  full(f.r); let hit = null, maybe = null;
-  if (!posSig || alike(posSig, f.sig) < SAME) { pos = 0; alt = null; miss = 0; } posSig = f.sig;      // carta distinta: empieza de nuevo
-  const order = lastOk === 5 || lastOk === 6 ? [5, 6, 0, 1] : deep ? [0, 1, 8, 9, 3, 7, 2, 4, 5, 6] : [0, 1, 3, 8, 0, 1, 9, 7, 2, 4, 5, 6];   // las dos tintas habituales, casi siempre primero
-  for (let k = 0; k < (deep ? 5 : 1) && !hit; k++) {                                                       // dos lecturas a la vez
-    const two = ocr.title.map((w, i) => [w, order[(pos + i) % order.length]]); pos += 2;
-    const jobs = two.map(async ([w, i]) => ({ i, ...await readTitle(w, f.q, TRY[i]) }));
+/* Seguimiento: cada carta de la imagen es una pista independiente */
+let pending = new Set(), tracks = [], last = null, many = -1e9, sceneW = 1;
+const resetScan = () => { tracks = []; last = null; many = -1e9; lastOk = 0; };
+const pose = q => ({ x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2, h: Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) });
+function follow(f) {                                           // une lo detectado ahora con las cartas que ya se seguían
+  const now = f.now, free = new Set(f.qs), pairs = []; if (f.qs.length > 1) many = now;
+  for (const c of f.qs) { c.b = boxOf(c.q); for (const t of tracks) { const sim = alike(t.sig, c.sig), near = overlap(t.b, c.b), gap = now - t.last; if (sim > SAME || near > .6 && gap < 260 && sim > (t.name ? .62 : .5)) pairs.push([sim + (gap < 400 ? near * .6 : 0), t, c]); } }
+  pairs.sort((a, b) => b[0] - a[0]); const used = new Set(), seen = [];
+  for (const [, t, c] of pairs) if (!used.has(t) && free.has(c)) { used.add(t); free.delete(c); const gap = now - t.last, p = pose(t.q), v = pose(c.q); t.still = alike(t.sig, c.sig) > .8 && gap < 400; const jump = Math.hypot(p.x - v.x, p.y - v.y) > v.h * .07; if (t.name) back(t, f, c, gap, jump); t.q = c.q; t.alts = c.alts; t.b = c.b; t.sig = c.sig; t.guess = c.guess; t.mean = c.mean; t.last = now; t.n++; t.gone = 0; seen.push(t); }
+  for (const t of tracks) if (!used.has(t) && !t.guess && now - t.last < 500 && ![...free].some(c => overlap(c.b, t.b) > .3) && !seen.some(o => overlap(o.b, t.b) > .3)) { const g = f.at(t.q); if (halves(t.sig.in, g.in) > .72) { t.last = now; t.gone = 0; t.n++; seen.push(t); used.add(t); } }   // el borde no se distingue ahora, pero la carta sigue en su sitio
+  for (const c of free) { const t = { q: c.q, alts: c.alts, b: c.b, sig: c.sig, mean: c.mean, guess: c.guess, first: now, last: now, n: 1, gone: 0, votes: new Map(), pos: 0, miss: 0, reads: 0 }; tracks.push(t); seen.push(t); }
+  if (seen.length > 1) for (const a of seen) for (const b of seen) if (a !== b && overlap(a.b, b.b) < .12) (a.apart ||= new Map()).set(b, (a.apart.get(b) || 0) + 1);
+  for (const t of tracks) if (t.last !== now) t.gone++; window.__trk?.push([now | 0, f.qs.length, ...seen.map(t => (t.name || '?').slice(0, 9) + ' n' + t.n + ' r' + t.reads + ' m' + t.mean.toFixed(2))]);
+  tracks = tracks.filter(t => t.name ? now - t.last < 6e5 : t.busy || now - t.last < 1500 || (lost(t), false)); if (tracks.length > 250) tracks.splice(0, tracks.length - 250);
+  for (const t of seen) if (!t.name && !t.guess && t.n >= 2 && !t.img && t.mean > .72) photo(f, t);
+  return seen;
+}
+const label = t => { const e = cards.get(scans.get(t.id)?.k); return e ? money(price(e)) : ''; };
+
+async function identify(f, t, rounds) {                        // lee el título de una pista
+  const ctx = need(f); let hit = null, maybe = null; t.reads++;
+  // [recuadro, variante]: primero las dos tintas habituales; después, los recuadros alternativos por si el detectado es solo una parte de la carta
+  const qs = [t.q, ...(t.alts || [])], sig = t.sig, seq = (lastOk === 5 || lastOk === 6 ? [[0, 5], [0, 6]] : []).concat([[0, 0], [0, 1], [1, 0], [1, 1], [0, 8], [0, 9], [2, 0], [2, 1], [0, 3], [0, 7], [1, 3], [1, 7], [0, 0], [0, 1], [0, 2], [0, 4], [0, 5], [0, 6]]).filter(([i]) => qs[i]);
+  for (let k = 0; k < rounds && !hit; k++) {                                                               // dos lecturas a la vez
+    const two = ocr.title.map((w, i) => [w, seq[(t.pos + i) % seq.length]]); t.pos += 2;
+    const jobs = two.map(async ([w, [i, v]]) => ({ i: v, ...await readTitle(w, ctx, qs[i], TRY[v]) }));
     const quick = await new Promise(ok => { jobs.forEach(j => j.then(t => strong(t.m) && ok(t)).catch(() => {})); Promise.allSettled(jobs).then(() => ok(null)); });
     const res = quick ? [quick] : (await Promise.allSettled(jobs)).map(x => x.value).filter(Boolean).sort((a, b) => (b.m?.sim || 0) - (a.m?.sim || 0));   // si una lectura es clara, no espera a la otra
-    if (window.__log) res.forEach(t => window.__log.push([now | 0, t.i, t.text, t.m?.name, t.m?.sim]));
-    for (const t of res) if (weak(t.m)) {                                                                  // dos lecturas dudosas que coinciden valen como una buena
-      const w = strong(t.m) || maybe?.name === t.m.name ? 1 : .55; if (!maybe || w > maybe.w) maybe = { ...t, name: t.m.name, w }; if (w === 1) break;
+    if (window.__log) res.forEach(x => window.__log.push([f.now | 0, x.i, x.text, x.m?.name, x.m?.sim]));
+    for (const x of res) if (weak(x.m)) {                                                                  // dos lecturas dudosas que coinciden valen como una buena
+      const w = strong(x.m) || maybe?.name === x.m.name ? 1 : .55; if (!maybe || w > maybe.w) maybe = { ...x, name: x.m.name, w }; if (w === 1) break;
     }
     if (maybe?.w === 1) hit = maybe;
-    for (const t of res) if (t.conf > 55 && Engine.flat(t.text).length >= 6) { const twice = alt && Engine.sim(alt.text, t.text) > .8; if (t.conf > (alt?.conf || 0)) alt = t; alt.twice ||= twice; }
+    for (const x of res) if (x.conf > 55 && Engine.flat(x.text).length >= 6) { const twice = t.alt && Engine.sim(t.alt.text, x.text) > .8; if (x.conf > (t.alt?.conf || 0)) t.alt = x; t.alt.twice ||= twice; }
   }
-  hit ||= maybe;
-  if (!hit && alt && !f.guess && (deep || alt.twice || miss > 1 || alt.conf > 78 && (alt.m?.sim || 0) < .6 && Engine.flat(alt.text).length > 9)) { const n = await foreign(alt.text); if (n) hit = { ...alt, name: n, w: 1 }; else if (n === undefined && alt.twice) hit = { ...alt, name: clean(alt.text), raw: true, w: 1 }; else alt = null; }   // sin red: guarda lo leído y ya se buscará
-  if (!hit) { miss++; return; } miss = 0; lastOk = hit.i;
-  const v = (votes.get(hit.name) || 0) + hit.w; votes.set(hit.name, v); if (v < 1) return;
-  votes.clear();
-  const twin = live?.name === hit.name, gap = twin && !((live.gone || 0) > 1 && now - live.seen > 250 && alike(live.sig, f.sig) < .35) ? now - live.seen : 1e9;   // mismo nombre con otro dibujo es otra carta
-  if (gap < 1500 || gap < 1e9 && !S.dup) { live.sig = f.sig; live.seen = now; live.gone = 0; if (S.dup && gap > 250) maybeCopy(hit.name); return; }
-  live = { name: hit.name, raw: hit.raw, sig: f.sig, seen: now, id: uid() }; $('curN').textContent = hit.name.split(' // ')[0]; $('curE').textContent = 'Guardada. Buscando precio…'; $('curE').className = 'ed'; $('price').textContent = ''; $('acts').hidden = true;
-  const job = resolve(live, snapshot(hit.q)).finally(() => pending.delete(job)); pending.add(job);         // en segundo plano
+  hit ||= maybe; const alt = t.alt;
+  if (!hit && alt && !t.guess && (alt.twice || t.miss > 1 || alt.conf > 78 && (alt.m?.sim || 0) < .6 && Engine.flat(alt.text).length > 9)) { const n = await foreign(alt.text); if (n) hit = { ...alt, name: n, w: 1 }; else if (n === undefined && alt.twice) hit = { ...alt, name: clean(alt.text), raw: true, w: 1 }; else t.alt = null; }   // sin red: guarda lo leído y ya se buscará
+  if (!hit) { t.miss++; return; } t.miss = 0; lastOk = hit.i;
+  const v = (t.votes.get(hit.name) || 0) + hit.w; t.votes.set(hit.name, v); if (v >= 1 && !t.name) christen(f, t, hit, sig, ctx);
 }
-function maybeCopy(name) {                                     // la carta desapareció un instante: ¿otra copia igual o un tapón con la mano? Se pregunta, no se inventa
-  const x0 = scans.get(live.dup), x = setScan(x0?.st === 'dup' ? { ...x0, n: x0.n + 1, t: Date.now() } : { id: uid(), t: Date.now(), src: mode, name, n: 1, st: 'dup', of: live.id }); live.dup = x.id; commit([], [x.id]);
-  if (mode === 'cam') toast(`¿Otra copia de ${name}?`, () => acceptCopy(x.id, 1), 5000, 'Sumar');
+function christen(f, t, hit, sig, ctx) {                       // la pista ya tiene nombre: ¿carta nueva, la misma de antes u otra copia?
+  t.name = hit.name; t.raw = hit.raw; const same = tracks.filter(o => o !== t && o.name === hit.name).sort((a, b) => b.last - a.last);
+  const o = same.find(o => !(t.apart?.get(o) >= 3));           // vistas a la vez en sitios distintos = cartas distintas
+  if (o) {
+    const gap = t.first - o.last, sim = alike(o.sig, sig), moved = overlap(o.b, t.b) < .5;
+    if (sim > .35 || gap < 250 && !moved) {
+      t.id = o.id; t.dup = o.dup; t.doubt = o.doubt; t.ev = o.ev; tracks = tracks.filter(x => x !== o); last = t;
+      if (!S.dup || gap < 250 || f.now - many < 4000 && !moved) return; if (gap < 1500 || f.now - many < 4000) return maybeCopy(t); return again(f, t, ctx);
+    }
+    if (gap < 1500 || f.now - many < 4000) t.of = o;           // mismo nombre con otro aspecto: solo cuenta si resulta ser otra edición
+  }
+  fresh(t, snapshot(ctx, hit.q));
 }
-async function recheck(f) {                                    // edición dudosa y la carta sigue delante: vuelve a leer el número de coleccionista
-  const me = live; if (!me.doubt || me.busy || (me.tries = (me.tries || 0) + 1) > 8) return; me.busy = true;
-  try {
-    full(f.r); const shot = snapshot(f.q), t = await tokens(shot[me.tries % 2 ? 'left' : 'all']), x0 = me.ev || NOEV; me.ev = { sets: new Set([...x0.sets, ...t.sets]), nums: new Set([...x0.nums, ...t.nums]) };
-    const hit = (await Api.prints(me.name)).filter(p => { const e = evid(p, me.ev); return e.st && e.no; }), x = scans.get(me.id), e = x?.st === 'ok' && cards.get(x.k);
-    if (hit.length !== 1 || !e || e.sure) { if (e?.sure) me.doubt = false; return; }
-    me.doubt = false; know(shot.me, hit[0]); const y = move(e, hit[0], hit[0].fin.includes(e.fin) ? e.fin : best(hit[0]), x.n, true); if (scans.get(me.id)) shown = y.k; paint();
-  } catch {} finally { me.busy = false; }
+function fresh(t, shot) {
+  t.id = uid(); t.dup = null; last = t; $('curN').textContent = t.name.split(' // ')[0]; $('curE').textContent = 'Guardada. Buscando precio…'; $('curE').className = 'ed'; $('price').textContent = ''; $('acts').hidden = true;
+  const job = resolve(t, shot).finally(() => pending.delete(job)); pending.add(job);                       // en segundo plano
 }
-let unk = null;
-function watch(f, now) {                                       // carta quieta que no consigo leer: al irse, se guarda su foto para ponerle nombre luego
-  const here = f.q && !f.guess;
-  if (unk && here && alike(unk.sig, f.sig) > SAME) { unk.last = now; unk.n++; if (unk.n === 3) unk.img = photo(f); return; }
-  if (unk && (here || now - unk.last > 300)) { const u = unk; unk = null; const known = live && alike(live.sig, u.sig) > SAME; if (u.img && u.last - u.t > 280 && !known) { const x = setScan({ id: uid(), t: Date.now(), src: mode, name: '', n: 1, st: 'unk', img: u.img, me: Array.from(u.me) }); session.push(x.id); commit([], [x.id]); paintSession(); if (mode === 'cam') toast('No he podido leer esa carta. Guardo su foto para que le pongas nombre.', null, 4500); } }
-  if (here && !unk) unk = { sig: f.sig, t: now, last: now, n: 1 };
+function back(t, f, c, gap, jump) {                            // la misma imagen sigue delante, o ha vuelto tras desaparecer
+  if (!S.dup || t.gone < 2 || gap < 250 && !(jump && gap > 120)) return; const p = pose(t.q), v = pose(c.q);
+  if (f.now - many < 4000 && Math.hypot(p.x - v.x, p.y - v.y) < v.h * .08) return;                         // entre varias cartas quietas, solo se perdió de vista
+  if (gap < 1500 || f.now - many < 4000) return maybeCopy(t);
+  t.q = c.q; again(f, t, null);
 }
-function photo(f) {
-  full(f.r); const W = 200, H = 280, a = Engine.crop(ctxF, f.q, [0, 0, 1, 1], W, H), c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), im = x.createImageData(W, H);
-  for (let i = 0; i < W * H; i++) { for (let k = 0; k < 3; k++) im.data[i * 4 + k] = a[i * 3 + k]; im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); unk.me = Engine.norm(Engine.crop(ctxF, f.q, [0, 0, 1, 1], ...G)); return c.toDataURL('image/jpeg', .72);
-}
-function back(f, now) {                                         // la misma imagen sigue delante, o ha vuelto tras desaparecer
-  const gap = now - live.seen, gone = live.gone || 0; live.seen = now; live.gone = 0;
-  if (!S.dup || gone < 2 || gap < 250) return; if (gap < 1500) return maybeCopy(live.name);
-  const o = scans.get(live.id), e = o?.st === 'ok' && cards.get(o.k);
-  if (!e) { full(f.r); live = { ...live, id: uid(), dup: null }; const job = resolve(live, snapshot(f.q)).finally(() => pending.delete(job)); pending.add(job); return; }
-  const { id } = record(e.pr, { fin: e.fin, src: mode, sure: e.sure }); live = { ...live, id, dup: null }; session.push(id); shown = e.k; paint(); beep(false);
+function again(f, t, ctx) {                                    // otra copia: suma una unidad
+  const o = scans.get(t.id), e = o?.st === 'ok' && cards.get(o.k); if (!e) return fresh(t, snapshot(ctx || need(f), t.q));
+  const { id } = record(e.pr, { fin: e.fin, src: mode, sure: e.sure }); t.id = id; t.dup = null; last = t; session.push(id); shown = e.k; paint(); beep(false);
   if (mode === 'cam') toast(`Otra copia de ${e.pr.name}: ${e.qty + 1} unidades`, () => { const x = scans.get(id); if (!x) return; scans.delete(id); fall(x.k, x.n); commit([x.k], [id]); paint(); });
 }
+function maybeCopy(t) {                                        // desapareció un instante: ¿otra copia igual o un tapón con la mano? Se pregunta, no se inventa
+  const x0 = scans.get(t.dup), x = setScan(x0?.st === 'dup' ? { ...x0, n: x0.n + 1, t: Date.now() } : { id: uid(), t: Date.now(), src: mode, name: t.name, n: 1, st: 'dup', of: t.id }); t.dup = x.id; commit([], [x.id]);
+  if (mode === 'cam') toast(`¿Otra copia de ${t.name}?`, () => acceptCopy(x.id, 1), 5000, 'Sumar');
+}
+async function recheck(f, t) {                                 // edición dudosa y la carta sigue delante: vuelve a leer el número de coleccionista
+  if (!t.doubt || t.checking || (t.tries = (t.tries || 0) + 1) > 8) return; t.checking = true;
+  try {
+    const shot = snapshot(need(f), t.q), k = await tokens(shot[t.tries % 2 ? 'left' : 'all']), x0 = t.ev || NOEV; t.ev = { sets: new Set([...x0.sets, ...k.sets]), nums: new Set([...x0.nums, ...k.nums]) };
+    const hit = (await Api.prints(t.name)).filter(p => { const e = evid(p, t.ev); return e.st && e.no; }), x = scans.get(t.id), e = x?.st === 'ok' && cards.get(x.k);
+    if (hit.length !== 1 || !e || e.sure) { if (e?.sure) t.doubt = false; return; }
+    t.doubt = false; know(shot.me, hit[0]); const y = move(e, hit[0], hit[0].fin.includes(e.fin) ? e.fin : best(hit[0]), x.n, true); if (last === t) shown = y.k; paint();
+  } catch {} finally { t.checking = false; }
+}
+function photo(f, t) {
+  const ctx = need(f), W = 200, H = 280, a = Engine.crop(ctx, t.q, [0, 0, 1, 1], W, H), c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), im = x.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) { for (let k = 0; k < 3; k++) im.data[i * 4 + k] = a[i * 3 + k]; im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); t.me = Engine.norm(Engine.crop(ctx, t.q, [0, 0, 1, 1], ...G)); t.img = c.toDataURL('image/jpeg', .72);
+}
+function lost(t) {                                             // se fue sin que pudiera leerla: guarda su foto para ponerle nombre luego
+  if (!t.img || t.guess || t.last - t.first < (mode === 'file' ? 90 : 200) || t.n < 3) return;
+  if (tracks.some(o => o !== t && o.name && (alike(o.sig, t.sig) > .5 || overlap(o.b, t.b) > .3 && o.first <= t.last && o.last >= t.first))) return;     // era una carta ya leída, o un trozo de ella
+  if (tracks.some(o => o !== t && !o.name && o.img && o.last >= t.last && (alike(o.sig, t.sig) > .5 || overlap(o.b, t.b) > .3 && o.first <= t.last))) return;   // ya hay otra foto mejor de la misma
+  const x = setScan({ id: uid(), t: Date.now(), src: mode, name: '', n: 1, st: 'unk', img: t.img, me: Array.from(t.me) }); session.push(x.id); commit([], [x.id]); paintSession(); if (mode === 'cam') toast('No he podido leer esa carta. Guardo su foto para que le pongas nombre.', null, 4500);
+}
+const flush = () => { const all = tracks.filter(t => !t.name).sort((a, b) => a.n - b.n); for (const t of all) { lost(t); tracks = tracks.filter(o => o !== t); } };
 function acceptCopy(id, n) {
   const x = scans.get(id), o = scans.get(x?.of), e = o?.st === 'ok' ? cards.get(o.k) : [...cards.values()].find(e => e.pr.name === x?.name); if (!x || x.st !== 'dup') return;
   if (!e) return toast('Espera a que la primera copia tenga precio'); n = Math.min(n, x.n);
@@ -775,17 +815,21 @@ async function resolve(me, shot) {
   const a = tokens(shot.left); let b; await saved;
   if (await settle(x.id, () => a, () => b ||= tokens(shot.all))) return;
   const ev = (await Promise.all([a, b ||= tokens(shot.all)])).map(t => [[...t.sets], [...t.nums]]), y = scans.get(x.id); if (y?.st === 'wait') { setScan({ ...y, ev }); commit([], [y.id]); }   // sin red: guarda lo leído para acertar la edición luego
-  if (live === me) $('curE').textContent = 'Guardada. El precio llegará con la conexión'; if (Date.now() - (resolve.t || 0) > 20000) { resolve.t = Date.now(); toast('Sin conexión con los precios. Sigue escaneando: todo queda guardado.', null, 5000); }
+  if (last === me) $('curE').textContent = 'Guardada. El precio llegará con la conexión'; if (Date.now() - (resolve.t || 0) > 20000) { resolve.t = Date.now(); toast('Sin conexión con los precios. Sigue escaneando: todo queda guardado.', null, 5000); }
 }
 const busyIds = new Set();
 async function settle(id, first, second) {                     // pone precio y edición a un escaneo guardado
   if (busyIds.has(id)) return true; busyIds.add(id);
   try {
-    let x = scans.get(id); if (x.raw) { const n = await Api.fuzzy(x.name); if (!(x = scans.get(id))) return true; if (n) { x = setScan({ ...x, name: n, raw: undefined }); if (live?.id === id) live.name = n; } }
+    let x = scans.get(id); if (x.raw) { const n = await Api.fuzzy(x.name); if (!(x = scans.get(id))) return true; if (n) { x = setScan({ ...x, name: n, raw: undefined }); const o = tracks.find(t => t.id === id); if (o) o.name = n; } }
     const list = x.raw ? [] : await Api.prints(x.name); if (!(x = scans.get(id)) || x.st !== 'wait') return true;
-    if (!list.length) { setScan({ id, t: x.t, src: x.src, name: x.name, n: x.n, st: 'none' }); commit([], [id]); if (live?.id === id) $('curE').textContent = 'No la encuentro en papel'; paint(); return true; }
+    if (!list.length) { setScan({ id, t: x.t, src: x.src, name: x.name, n: x.n, st: 'none' }); commit([], [id]); if (last?.id === id) $('curE').textContent = 'No la encuentro en papel'; paint(); return true; }
     const { pr, sure } = await whichPrint(x.me || new Float32Array(G[0] * G[1] * 3), list, first, second); if (scans.get(id)?.st !== 'wait') return true;
-    const { e } = record(pr, { sure, scan: scans.get(id) }); if (live?.id === id) { live.doubt = !sure; live.ev = await first(); } if (session.includes(id)) { if (live?.id === id || !live || !scans.get(live.id) || scans.get(live.id).st === 'ok') shown = e.k; if (Date.now() - x.t < 15000) beep((price(e) || 0) >= S.alert); } paint(); return true;
+    const tr = tracks.find(t => t.id === id), o = tr?.of, ox = o && scans.get(o.id); if (tr) tr.of = null;
+    if (ox?.st === 'ok' && cards.get(ox.k)?.pr.id === pr.id && !(tr.apart?.get(o) >= 3)) {                 // era la misma carta vista de otra forma
+      scans.delete(id); commit([], [id]); session = session.filter(i => i !== id); tr.id = o.id; tr.dup = o.dup; tracks = tracks.filter(t => t !== o); if (tr.first - o.last > 250) maybeCopy(tr); shown = ox.k; paint(); return true;
+    }
+    const { e } = record(pr, { sure, scan: scans.get(id) }); if (tr) { tr.doubt = !sure; tr.ev = await first(); } if (session.includes(id)) { if (last?.id === id || !last || !scans.get(last.id) || scans.get(last.id).st === 'ok') shown = e.k; if (Date.now() - x.t < 15000) beep((price(e) || 0) >= S.alert); } paint(); return true;
   } catch (e) { return false; } finally { busyIds.delete(id); }
 }
 const BOOT = Date.now(); let retrying = false;
@@ -796,20 +840,17 @@ async function retry() {                                       // escaneos que s
 const clean = t => t.replace(/[^\p{L}\p{N}' ,-]/gu, ' ').split(/\s+/).filter(w => w.length > 1).join(' ').replace(/^[ ,'-]+|[ ,'-]+$/g, '');
 async function foreign(text) {                                 // cartas en español u otros idiomas: pregunta por el nombre impreso
   const k = Engine.flat(text); if (asked.has(k)) return asked.get(k);
-  if (foreign.t && Date.now() - foreign.t < 1200 && mode === 'cam') return null; foreign.t = Date.now();
+  if (foreign.t && Date.now() - foreign.t < 700 && mode === 'cam') return null; foreign.t = Date.now();
   const words = clean(text); if (words.length < 5) return null;
   let n = null; try { n = await Api.fuzzy(words); } catch { return words.length > 7 ? undefined : null; } asked.set(k, n); return n;
 }
-const same = f => live && f.q && alike(f.sig, live.sig) > SAME;
-const label = () => { const e = cards.get(scans.get(live?.id)?.k); return e ? money(price(e)) : ''; };
-
 /* Cámara */
 let stream = null, camOn = false;
 async function startCam() {
   $('go').disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Insecure' });
-    pic = vid; $('shot').hidden = true; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    shotC.hidden = true; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     vid.srcObject = stream; vid.removeAttribute('src'); await vid.play(); $('start').hidden = true; camOn = true; resetScan();
     const tr = stream.getVideoTracks()[0]; $('torch').hidden = !tr.getCapabilities?.().torch; $('torch').setAttribute('aria-pressed', 'false'); tr.onended = () => { if (camOn) stopCam(); };
     navigator.wakeLock?.request('screen').catch(() => {});
@@ -821,16 +862,17 @@ async function startCam() {
 }
 function stopCam() { camOn = false; stream?.getTracks().forEach(t => t.stop()); stream = null; vid.srcObject = null; $('start').hidden = false; $('torch').hidden = true; hint(''); ctxO.clearRect(0, 0, ov.width, ov.height); }
 async function camLoop() {
-  const mine = stream; let noQ = 0;
+  const mine = stream; let noQ = 0, busy = 0, turn = 0;
   while (camOn && stream === mine) {
     if (vid.videoWidth && !document.hidden) {
-      const f = look(), now = performance.now(), s = same(f), ok = still(f, .8); if (s) { unk = null; back(f, now); if (live.doubt && ok) recheck(f); } else { if (live) live.gone = (live.gone || 0) + 1; if (ocr && names) watch(f, now); }
-      overlay(f, s ? label() : '');
-      if (f.q && !f.guess) noQ = 0; else noQ ||= now;                                                      // sin borde detectado, prueba el marco guía solo si la cosa sigue así
-      if (ocr && names && !busy && f.q && ok && !s && (!f.guess || now - noQ > 450)) { busy = true; identify(f, now).catch(e => console.warn(e)).finally(() => { busy = false; }); }
-      if (ocr && names) hint(s ? '' : miss > 6 ? 'Acerca la carta y evita reflejos en el nombre' : f.guess ? 'Coloca una carta dentro del marco' : 'Leyendo…');
-      const cost = performance.now() - now; await new Promise(r => setTimeout(r, s && scans.get(live.id)?.st !== 'wait' ? 80 : Math.max(12, cost * .8)));   // rápido al buscar, tranquilo con la carta ya leída
-    } else { if (live) live.seen = performance.now(); await new Promise(r => setTimeout(r, 90)); }
+      const now = performance.now(), r = region(vid, 1920), f = look(vid, r, null, now, 400);
+      if (f.qs.length) noQ = 0; else { noQ ||= now; if (now - noQ > 450) f.qs = [f.guide()]; }               // sin borde detectado, prueba el marco guía solo si la cosa sigue así
+      const seen = follow(f), todo = seen.filter(t => !t.name && !t.busy && t.n > 1 && (t.reads < 14 || t.n % 6 === 0)); overlay(r, seen.map(t => ({ q: t.q, label: label(t), guess: t.guess })), !seen.some(t => !t.guess));
+      if (ocr && names && !busy && todo.length) { const t = todo[turn++ % todo.length]; busy = t.busy = 1; identify(f, t, 1).catch(e => console.warn(e)).finally(() => { busy = t.busy = 0; }); }
+      if (ocr && names) { const d = seen.find(t => t.doubt && t.still); if (d && !busy) recheck(f, d); }
+      const calm = seen.length && seen.every(t => t.name); if (ocr && names) hint(calm ? '' : seen.some(t => !t.guess && t.miss > 6) ? 'Acerca la carta y evita reflejos en el nombre' : !seen.length || seen[0].guess ? 'Coloca las cartas a la vista' : 'Leyendo…');
+      const cost = performance.now() - now; await new Promise(r => setTimeout(r, calm ? 60 : Math.max(8, cost * .6)));   // rápido al buscar, tranquilo con todo leído
+    } else { for (const t of tracks) t.last = Math.max(t.last, performance.now() - (vid.videoWidth ? 0 : 1e9)); await new Promise(r => setTimeout(r, 90)); }
   }
 }
 
@@ -838,31 +880,56 @@ async function camLoop() {
 let job = 0, paused = false;
 const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('tarde'), ms))]);
 const seek = t => new Promise(ok => { let d = false; const fin = v => { if (d) return; d = true; vid.removeEventListener('seeked', s); ok(v); }; const s = () => { vid.requestVideoFrameCallback ? (vid.requestVideoFrameCallback(() => fin(true)), setTimeout(fin, 120, true)) : setTimeout(fin, 40, true); }; vid.addEventListener('seeked', s); setTimeout(fin, 4000, false); vid.currentTime = t; });
-const blank = () => { const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(vid, 0, 0, 8, 8); return x.getImageData(0, 0, 8, 8).data.every((v, i) => i % 4 === 3 || v === 0); };
+const blank = p => { const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(p, 0, 0, 8, 8); return x.getImageData(0, 0, 8, 8).data.every((v, i) => i % 4 === 3 || v < 3); };
 
-// Un fotograma: devuelve cuánto avanzar. Mira más de cerca hasta reconocer la carta.
-async function frame(t, D) {
-  const f = look(), s = same(f), ms = t * 1000, ok = still(f, SAME), stuck = dead && f.sig && alike(dead.sig, f.sig) > SAME && ++dead.n > 2 && dead.n % 6;
-  if (s) { unk = null; back(f, ms); if (live.doubt) await recheck(f); } else if (live) live.gone = (live.gone || 0) + 1;
-  overlay(f, s ? label() : ''); $('prog').firstElementChild.style.width = Math.min(100, t / D * 100) + '%'; hint(`${clock(t)} de ${clock(D)}`);
-  if (f.q && !s && !stuck) { await identify(f, ms, ok).catch(e => console.warn(e)); overlay(f, live?.seen === ms ? label() : ''); if (live?.seen !== ms && ok && (!dead || alike(dead.sig, f.sig) < SAME)) dead = { sig: f.sig, n: 0 }; }
-  if (!s && live?.seen !== ms) watch(f, ms); else unk = null;
-  await new Promise(r => setTimeout(r)); return f.q && live?.seen !== ms && !stuck ? .1 : .25;
+// Un fotograma del vídeo: detecta, sigue y lee todas las cartas pendientes
+async function frame(full, t, D) {
+  const r = region(full.c, 1e9), f = look(null, r, full, t * 1000, r.w * r.h > 3e6 || Math.max(r.w, r.h) > 2000 ? 560 : 460), seen = follow(f), draw = () => overlay(r, seen.map(t => ({ q: t.q, label: label(t) })), false);
+  const dpr = Math.min(2, devicePixelRatio || 1), k = Math.min(1, Math.max(r.W, r.H) * dpr / Math.max(r.w, r.h)); size(shotC, Math.round(r.w * k), Math.round(r.h * k)); ctxShot.drawImage(full.c, 0, 0, shotC.width, shotC.height); shotC.hidden = false; draw();
+  $('prog').firstElementChild.style.width = Math.min(100, t / D * 100) + '%'; hint(`${clock(t)} de ${clock(D)}`);
+  for (const t of seen.sort((a, b) => b.mean - a.mean)) { if (t.name || t.reads > 12 && t.n % 5) continue; await identify(f, t, t.n < 2 ? 1 : t.reads < 4 ? 5 : 2).catch(e => console.warn(e)); }
+  for (const t of seen) if (t.doubt) await recheck(f, t); draw();
 }
 const rest = async id => { while (paused && id === job) await new Promise(r => setTimeout(r, 120)); return id === job; };
 
-async function native(file, id) {
-  if (/[?&]conversor/.test(location.search)) return 0;         // solo para la prueba automática                              // con el reproductor del navegador; devuelve el segundo donde se atascó, o -1 si acabó
-  if (native.u) URL.revokeObjectURL(native.u); pic = vid; $('shot').hidden = true; vid.srcObject = null; vid.src = native.u = URL.createObjectURL(file); vid.load();
+async function native(file, id) {                              // con el reproductor del navegador; devuelve el segundo donde se atascó, o -1 si acabó
+  if (/[?&]conversor/.test(location.search)) return 0;         // solo para la prueba automática
+  if (native.u) URL.revokeObjectURL(native.u); vid.srcObject = null; vid.playbackRate = 1; vid.src = native.u = URL.createObjectURL(file); vid.load();
   const meta = await new Promise(ok => { const go = v => ok(v); vid.onloadedmetadata = () => go(true); vid.onerror = () => go(false); setTimeout(go, 9000, false); });
   vid.onerror = null; if (id !== job) return -1; if (!meta || !vid.videoWidth) return 0;
-  await within(vid.play().catch(() => {}), 2500); vid.pause(); if (vid.readyState < 2) await within(new Promise(r => vid.onloadeddata = r), 3000);   // en iPhone no hay imagen hasta que arranca
-  let D = vid.duration; if (!isFinite(D)) { await seek(1e6); D = vid.duration; } if (!(D > 0) || !isFinite(D)) return 0;
-  $('prog').hidden = false; let bad = 0, dark = 0;
-  for (let t = 0; t < D;) {
+  const played = await within(vid.play().then(() => 'ok', () => 'no'), 2500); if (vid.readyState < 2) await within(new Promise(r => vid.onloadeddata = r), 3000);   // en iPhone no hay imagen hasta que arranca
+  $('prog').hidden = false; return vid.requestVideoFrameCallback && played === 'ok' ? stream2(id) : jumps(id, 0);
+}
+const capture = (o, pic) => { const vw = pic.videoWidth || pic.width, vh = pic.videoHeight || pic.height, m = Math.min(1, 2560 / Math.max(vw, vh)); size(o.c, Math.round(vw * m), Math.round(vh * m)); o.x.drawImage(pic, 0, 0, o.c.width, o.c.height); return o; };
+// El vídeo se reproduce y se captura cada imagen que pasa, sin saltos. Si la lectura se retrasa, el vídeo espera.
+async function stream2(id) {
+  const pool = Array.from({ length: 4 }, mk), queue = []; let lastT = -1, ended = false, wake = () => {}, held = false, beat = performance.now(), dark = 0, fast = 0; const D = () => isFinite(vid.duration) ? vid.duration : Math.max(1, vid.currentTime);
+  const play = () => { held = false; beat = performance.now(); vid.play().catch(() => {}); };
+  const tick = (_, m) => {
+    if (id !== job || ended) return; beat = performance.now(); const t = m.mediaTime;
+    if (t - lastT >= .03 || t < lastT) { const o = pool.pop(); if (o) { capture(o, vid); if (t - lastT > .2 && lastT >= 0 && vid.playbackRate > 1) vid.playbackRate = 1; queue.push({ o, t }); lastT = t; wake(); } else if (!held) { held = true; vid.pause(); vid.playbackRate = 1; fast = 0; } }
+    vid.requestVideoFrameCallback(tick);
+  };
+  vid.onended = () => { ended = true; wake(); }; vid.requestVideoFrameCallback(tick); if (vid.currentTime > .15) vid.currentTime = 0; if (vid.paused) play();
+  try {
+    for (;;) {
+      if (id !== job) return -1;
+      if (paused) { vid.pause(); if (!await rest(id)) return -1; play(); }
+      if (!queue.length) {
+        if (ended) return lastT < 0 ? 0 : -1; if (held || vid.paused && !document.hidden) play();
+        if (document.hidden) beat = performance.now(); if (performance.now() - beat > 5000) return vid.currentTime >= D() - .3 && lastT > 0 ? -1 : jumps(id, Math.max(0, lastT));   // no llegan imágenes: a saltos
+        await within(new Promise(r => wake = r), 400); continue;
+      }
+      const { o, t } = queue.shift(); if (t < 2 && blank(o.c)) { if (++dark > 25) return 0; } else await frame(o, t, D()); pool.push(o);
+      if (held && queue.length < 2) play(); else if (!held && !queue.length && ++fast > 12 && vid.playbackRate < 2) { vid.playbackRate = 2; fast = -40; }
+    }
+  } finally { vid.onended = null; vid.pause(); }
+}
+async function jumps(id, from) {                               // sin reproducción continua: avanza a saltos cortos
+  let D = vid.duration; if (!isFinite(D)) { await seek(1e6); D = vid.duration; } if (!(D > 0) || !isFinite(D)) return 0; vid.pause(); let bad = 0, dark = 0; const o = mk();
+  for (let t = from; t < D; t += .12) {
     if (!await rest(id)) return -1; const ok = await seek(Math.min(t, Math.max(0, D - .05))); if (id !== job) return -1;
-    if (!ok && ++bad > 1) return Math.max(0, t - .5); if (ok) bad = 0; if (blank()) { if (++dark > 3 && t < 2) return 0; t += .25; continue; }
-    t += await frame(t, D);
+    if (!ok && ++bad > 1) return Math.max(0, t - .5); if (ok) bad = 0; capture(o, vid); if (t < 2 && blank(o.c)) { if (++dark > 8) return 0; continue; } await frame(o, t, D);
   }
   return -1;
 }
@@ -873,7 +940,7 @@ onmessage=async e=>{const m=e.data;try{
  if(m.file){importScripts('${FF}ffmpeg-core.js');core=await createFFmpegCore({mainScriptUrlOrBlob:'x#'+btoa(JSON.stringify({wasmURL:'${FF}ffmpeg-core.wasm',workerURL:''}))});
   core.setLogger(l=>{log=(log+l.message+'\\n').slice(-4000);const d=/Duration: (\\d+):(\\d+):([\\d.]+)/.exec(l.message);if(d)dur=d[1]*3600+d[2]*60+ +d[3]});
   core.FS.mkdir('/in');core.FS.mount(core.FS.filesystems.WORKERFS,{files:[new File([m.file],'v')]},'/in');core.FS.mkdir('/out');core.exec('-hide_banner','-i','/in/v');core.reset();postMessage({dur,ok:/Video:/.test(log),log});return}
- core.exec('-hide_banner','-loglevel','error','-skip_loop_filter','all','-skip_frame','noref','-ss',String(m.t),'-t',String(m.n),'-i','/in/v','-an','-sn','-vf',"fps=5,scale='if(gt(iw,ih),min(1440,iw),-2)':'if(gt(iw,ih),-2,min(1440,ih))':flags=fast_bilinear",'-pix_fmt','bgr24','/out/%03d.bmp');core.reset();
+ core.exec('-hide_banner','-loglevel','error','-skip_loop_filter','all','-skip_frame','noref','-ss',String(m.t),'-t',String(m.n),'-i','/in/v','-an','-sn','-vf',"fps=10,scale='if(gt(iw,ih),min(1440,iw),-2)':'if(gt(iw,ih),-2,min(1440,ih))':flags=fast_bilinear",'-pix_fmt','bgr24','/out/%03d.bmp');core.reset();
  const out=[];for(const f of core.FS.readdir('/out').filter(f=>f[0]!=='.').sort()){const b=core.FS.readFile('/out/'+f),v=new DataView(b.buffer,b.byteOffset),o=v.getUint32(10,true),w=v.getInt32(18,true),H=v.getInt32(22,true),h=Math.abs(H),st=(w*3+3)&~3,a=new Uint8ClampedArray(w*h*4);core.FS.unlink('/out/'+f);
   for(let y=0,k=0;y<h;y++){let q=o+(H>0?h-1-y:y)*st;for(let x=0;x<w;x++,q+=3,k+=4){a[k]=b[q+2];a[k+1]=b[q+1];a[k+2]=b[q];a[k+3]=255}}out.push({w,h,a:a.buffer})}
  postMessage({out},out.map(o=>o.a));
@@ -883,26 +950,26 @@ async function decoded(file, id, from) {
   const ask = (m, ms) => new Promise((ok, no) => { const to = setTimeout(() => no(new Error('tiempo')), ms); w.onmessage = e => { clearTimeout(to); e.data.err ? no(new Error(e.data.err)) : ok(e.data); }; w.onerror = e => { clearTimeout(to); no(new Error(e.message || 'lector')); }; w.postMessage(m); });
   try {
     const info = await ask({ file }, 180000); if (id !== job) return; if (!info.ok) throw new Error('formato');
-    const c = $('shot'), x = c.getContext('2d'), D = info.dur || 1e9; let seen = 0; vid.removeAttribute('src'); vid.load(); $('prog').hidden = false;
-    let next = ask({ t: from, n: 2 }, 300000);
-    for (let t = from; t < D; t += 2) {                        // en trozos de 2 s: convierte el siguiente mientras lee este
-      hint(seen ? `Convirtiendo… ${clock(t)} de ${clock(D)}` : 'Convirtiendo los primeros segundos…'); const { out } = await next; if (id !== job) return; if (!out.length) { if (!seen) throw new Error('formato'); break; } next = t + 2 < D ? ask({ t: t + 2, n: 2 }, 300000) : null; next?.catch(() => {});
+    const o = mk(), D = info.dur || 1e9; let seen = 0; vid.removeAttribute('src'); vid.load(); $('prog').hidden = false;
+    let next = ask({ t: from, n: 1 }, 300000);
+    for (let t = from; t < D; t += 1) {                        // en trozos de 1 s: convierte el siguiente mientras lee este
+      hint(seen ? `Convirtiendo… ${clock(t)} de ${clock(D)}` : 'Convirtiendo los primeros segundos…'); const { out } = await next; if (id !== job) return; if (!out.length) { if (!seen) throw new Error('formato'); break; } next = t + 1 < D ? ask({ t: t + 1, n: 1 }, 300000) : null; next?.catch(() => {});
       for (let i = 0; i < out.length; i++) {
-        if (!await rest(id)) return; const b = out[i]; if (c.width !== b.w || c.height !== b.h) { c.width = b.w; c.height = b.h; } x.putImageData(new ImageData(new Uint8ClampedArray(b.a), b.w, b.h), 0, 0); pic = c; c.hidden = false; seen++;
-        await frame(t + i / 5, D === 1e9 ? t + 2 : D);
+        if (!await rest(id)) return; const b = out[i]; size(o.c, b.w, b.h); o.x.putImageData(new ImageData(new Uint8ClampedArray(b.a), b.w, b.h), 0, 0); seen++;
+        await frame(o, t + i / 10, D === 1e9 ? t + 1 : D);
       }
     }
   } finally { w.terminate(); }
 }
 async function runVideo(file) {
   const id = ++job; paused = false; resetScan(); session = []; shown = null; $('stage').classList.add('file'); $('start').hidden = true; $('vctl').hidden = false; $('pause').disabled = false; $('pause').textContent = 'Pausar'; hint('Abriendo el vídeo…'); navigator.wakeLock?.request('screen').catch(() => {});
-  const fail = t => { if (id !== job) return; hint(''); $('prog').hidden = $('shot').hidden = true; pic = vid; ctxO.clearRect(0, 0, ov.width, ov.height); $('start').hidden = false; $('vctl').hidden = !session.length; $('stText').textContent = t; paint(); };
+  const fail = t => { if (id !== job) return; hint(''); $('prog').hidden = shotC.hidden = true; ctxO.clearRect(0, 0, ov.width, ov.height); $('start').hidden = false; $('vctl').hidden = !session.length; $('stText').textContent = t; paint(); };
   if (!file.size) return fail('El archivo está vacío. Si está en iCloud o Drive, descárgalo primero al móvil.');
   try { hint('Preparando el lector…'); await prepare(); } catch { return fail('No se pudo cargar el lector. Comprueba la conexión y vuelve a elegir el vídeo.'); }
   if (id !== job) return; hint('Abriendo el vídeo…');
   try { const at = await native(file, id).catch(e => { console.warn(e); return 0; }); if (id !== job) return; if (at >= 0) await decoded(file, id, at); }
   catch (e) { console.warn(e); return fail(e.message === 'formato' ? 'Ese archivo no contiene un vídeo que pueda leer.' : session.length ? 'El vídeo se cortó a medias. Lo reconocido hasta ahí está guardado.' : 'No pude convertir ese vídeo. Comprueba la conexión, o prueba con un trozo más corto.'); }
-  if (id !== job) return; watch({}, 1e12);
+  if (id !== job) return; flush();
   while (pending.size && id === job) { hint('Consultando los últimos precios…'); await Promise.race(pending); }
   if (id !== job) return; $('prog').hidden = true; $('pause').disabled = true; const n = session.reduce((a, i) => a + (/ok|wait/.test(scans.get(i)?.st) ? scans.get(i).n : 0), 0), un = session.some(i => scans.get(i)?.st === 'unk');
   hint(n || un ? `Vídeo terminado: ${n} ${n === 1 ? 'carta guardada' : 'cartas guardadas'}${session.some(i => scans.get(i)?.st === 'wait') ? '. Faltan precios: llegarán con la conexión' : ''}${un ? '. Alguna no se leyó: ponle nombre en Colección' : ''}` : 'Vídeo terminado sin reconocer cartas. Graba más cerca y con buena luz.');
@@ -915,10 +982,10 @@ function go(v) {
   $('scan').classList.toggle('on', v !== 'col'); $('col').classList.toggle('on', v === 'col');
   if (v === 'col') { if (was === 'cam' && camOn) stopCam(); if (was === 'file' && !$('prog').hidden && !paused) $('pause').click(); paintCol(); return; }
   if (v === mode) { paint(); return; }
-  if (v === 'file') stopCam(); else { job++; vid.removeAttribute('src'); vid.load(); pic = vid; $('shot').hidden = true; }
+  if (v === 'file') stopCam(); else { job++; vid.removeAttribute('src'); vid.load(); shotC.hidden = true; }
   mode = v; const c = v === 'cam'; $('stage').classList.toggle('file', !c); $('start').hidden = false; $('vctl').hidden = true; $('prog').hidden = true; hint(''); ctxO.clearRect(0, 0, ov.width, ov.height); resetScan();
   $('stTitle').textContent = c ? 'Voltea cartas y mira cuánto valen' : 'Saca las cartas de un vídeo'; $('go').textContent = c ? 'Abrir la cámara' : 'Elegir vídeo';
-  $('stText').textContent = c ? 'Pasa las cartas de una en una por delante de la cámara. Cada una se reconoce, muestra su precio y se guarda sola.' : 'Grábate pasando cartas, medio segundo o más cada una. Vale cualquier formato y calidad, y el vídeo no sale de tu dispositivo.';
+  $('stText').textContent = c ? 'Pasa cartas por delante o enseña varias a la vez sobre la mesa. Cada una se reconoce, muestra su precio y se guarda sola.' : 'Grábate pasando cartas, amontonándolas o con varias sobre la mesa. Vale cualquier formato y calidad, y el vídeo no sale de tu dispositivo.';
 }
 
 /* Hojas */
