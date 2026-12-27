@@ -5,7 +5,7 @@ Escáner de cartas de Magic: The Gathering. Pasa cartas por delante de la cámar
 - Todo ocurre en el navegador. No hay servidor ni claves, y los vídeos no salen del dispositivo.
 - Lee el nombre con Tesseract.js y distingue la edición por el número de coleccionista y la imagen.
 - Precios de Cardmarket (€) y TCGplayer ($) a través de [Scryfall](https://scryfall.com/docs/api), que los renueva una vez al día.
-- Cada escaneo se graba en el navegador en cuanto se lee el nombre, aunque no haya red; el precio llega después. Las unidades de una carta son siempre la suma de sus escaneos.
+- Cada escaneo se graba en el navegador en cuanto se lee el nombre, aunque no haya red; el precio llega después. Si no consigue leer una carta, guarda su foto para que le pongas nombre. Las unidades de una carta son siempre la suma de sus escaneos.
 - Desde el menú de la colección se exportan cartas y escaneos a CSV y se hacen copias de seguridad.
 - `prueba.html` pasa cartas reales de Scryfall por una cámara simulada y comprueba reconocimiento, precio y guardado, sin tocar tu colección.
 

@@ -64,8 +64,8 @@ async function main() {
     const tr = document.createElement('tr'); for (const v of [`${c.name}${c.es ? ' (en español)' : ''}, ${c.set.toUpperCase()} ${c.no}`, `${e?.qty ?? 0} de ${n}`, e ? (p == null ? 'Sin precio' : p + ' €') : '–']) tr.append(Object.assign(document.createElement('td'), { textContent: v }));
     tr.append(Object.assign(document.createElement('td'), { className: ok ? 'ok' : 'no', textContent: ok ? 'Correcta' : e ? (e.qty !== n ? 'Unidades distintas' : 'Precio distinto') : near ? `Otra edición: ${near.pr.set.toUpperCase()} ${near.pr.no}${near.sure ? '' : ' (pide confirmarla)'}` : 'No reconocida' })); $('t').append(tr);
   }
-  const units = got.reduce((a, e) => a + e.qty, 0), log = sc.filter(s => s.st === 'ok').reduce((a, s) => a + s.n, 0), L = lat.filter(v => v !== null).sort((a, b) => a - b);
-  say(`${good} de ${cards.length} cartas correctas. ${units} unidades guardadas de ${seq.length} pasadas; el historial suma ${log}. Precio en pantalla: ${L.length ? (L[L.length >> 1] / 1000).toFixed(2).replace('.', ',') + ' s de mediana' : 'sin medir'}.`); $('b').disabled = false; $('b').textContent = 'Repetir la prueba';
+  const units = got.reduce((a, e) => a + e.qty, 0), log = sc.filter(s => s.st === 'ok').reduce((a, s) => a + s.n, 0), photos = sc.filter(s => s.st === 'unk').length, L = lat.filter(v => v !== null).sort((a, b) => a - b);
+  say(`${good} de ${cards.length} cartas correctas. ${units} unidades guardadas de ${seq.length} pasadas; el historial suma ${log}. ${photos ? `${photos} sin leer, guardadas con foto. ` : ''}Precio en pantalla: ${L.length ? (L[L.length >> 1] / 1000).toFixed(2).replace('.', ',') + ' s de mediana' : 'sin medir'}.`); $('b').disabled = false; $('b').textContent = 'Repetir la prueba';
 }
 $('b').onclick = () => main().catch(e => { say('La prueba falló: ' + e.message); $('b').disabled = false; });
 </script>
