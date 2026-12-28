@@ -1,6 +1,6 @@
 // La app se pide siempre a la red (para tener la última versión) y el lector de texto se guarda en el móvil.
 // Los precios nunca pasan por aquí.
-const APP = 'voltea-app-v5', LIB = 'voltea-lib-tesseract-6.0.1';
+const APP = 'voltea-app-v6', LIB = 'voltea-lib-tesseract-6.0.1';
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(['./', 'manifest.webmanifest', 'icon-192.png'])).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('voltea-') && k !== APP && k !== LIB).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

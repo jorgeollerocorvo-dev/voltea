@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:7px 6px;b
 <body>
 <h1>Prueba de Voltea</h1>
 <p>Baja cartas de Scryfall, las pasa por una cámara simulada y comprueba que la app publicada las reconoce, les pone el precio de hoy y las conserva después de cerrarla. No toca tu colección.</p>
-<button id="b">Probar la cámara</button> <button id="v">Probar un vídeo</button>
+<button id="b">Probar la cámara</button> <button id="v">Probar un vídeo</button> <button id="e">Probar ediciones</button>
 <div id="res" role="status"></div>
 <div class="cols"><div><table><thead><tr><th>Carta</th><th>Unidades</th><th>Precio</th><th>Resultado</th></tr></thead><tbody id="t"></tbody></table></div><div id="f"></div></div>
 <script>
@@ -27,7 +27,7 @@ const db = () => new Promise((ok, no) => { const r = indexedDB.open('voltea-prue
 const all = async s => { const d = await db(); try { return await new Promise((ok, no) => { const r = d.transaction(s).objectStore(s).getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } finally { d.close(); } };
 
 async function app(stream, extra = '') {
-  $('f').innerHTML = ''; const f = document.createElement('iframe'); f.title = 'Voltea'; f.src = 'index.html?prueba' + extra; $('f').append(f); await new Promise(r => f.onload = r);
+  $('f').innerHTML = ''; const f = document.createElement('iframe'); f.title = 'Voltea'; f.src = 'index.html?prueba' + extra + '&t=' + Date.now(); $('f').append(f); await new Promise(r => f.onload = r);
   if (stream) Object.defineProperty(f.contentWindow.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream } }); return f;
 }
 async function main(video) {
@@ -85,6 +85,33 @@ async function main(video) {
   const units = got.reduce((a, e) => a + e.qty, 0), log = sc.filter(s => s.st === 'ok').reduce((a, s) => a + s.n, 0), photos = sc.filter(s => s.st === 'unk').length, L = lat.filter(v => v !== null).sort((a, b) => a - b);
   say(`${good} de ${cards.length} cartas correctas. ${units} unidades guardadas de ${seq.length} pasadas; el historial suma ${log}. ${photos ? `${photos} sin leer, guardadas con foto. ` : ''}Precio en pantalla: ${L.length ? (L[L.length >> 1] / 1000).toFixed(2).replace('.', ',') + ' s de mediana' : 'sin medir'}.`); $('b').disabled = $('v').disabled = false;
 }
+// Ediciones: coge al azar impresiones de cartas muy reimpresas, las estropea como una foto (giro, luz, desenfoque, ruido, borde mal ajustado) y mira si la app elige la misma
+const MANY = ['Lightning Bolt', 'Counterspell', 'Sol Ring', 'Swords to Plowshares', 'Llanowar Elves', 'Dark Ritual', 'Birds of Paradise', 'Wrath of God', 'Serra Angel', 'Shivan Dragon', 'Giant Growth', 'Disenchant', 'Brainstorm', 'Lightning Greaves', 'Path to Exile', 'Thoughtseize', 'Cultivate', 'Arcane Signet', 'Command Tower', 'Demonic Tutor', 'Duress', 'Naturalize', 'Evolving Wilds', 'Hypnotic Specter'];
+async function editions() {
+  const Q = new URLSearchParams(location.search), per = +Q.get('n') || 4, tall = +Q.get('alto') || 900, foot = Q.get('pie') !== 'no'; let seed = +Q.get('semilla') || 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, out = [], odd = [], tot = { n: 0, ok: 0, set: 0, sure: 0, sureOk: 0, ms: 0, r: 0, yr: 0, yrOk: 0, ed: 0, edOk: 0, twin: 0 };
+  $('b').disabled = $('v').disabled = $('e').disabled = true; const f = await app(null), V = f.contentWindow.voltea; say('Preparando el lector…'); await V.prepare();
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = 1080; c.height = 1440;
+  for (const name of MANY) {
+    const list = await V.prints(name), pool = list.filter(p => p.big && p.im.length === 1); if (list.length < 2) continue;
+    for (let k = 0; k < per && pool.length; k++) {
+      const p = pool.splice(rnd() * pool.length | 0, 1)[0]; say(`${name}: ${p.sn} (${tot.n + 1})`); let img; try { img = await load(p.big.replace('/normal/', '/large/')); } catch { continue; }
+      const h = tall, w = h * 63 / 88, a = (rnd() - .5) * .16, sk = (rnd() - .5) * .05, cx = 540 + (rnd() - .5) * 60, cy = 720 + (rnd() - .5) * 60, M = [Math.cos(a), Math.sin(a), -Math.sin(a) + sk, Math.cos(a), cx, cy];
+      x.setTransform(1, 0, 0, 1, 0, 0); x.filter = 'none'; x.fillStyle = ['#6b4a2f', '#222', '#b8b2a8'][rnd() * 3 | 0]; x.fillRect(0, 0, 1080, 1440);
+      x.filter = `blur(${(.6 + rnd() * .9).toFixed(2)}px) brightness(${(.72 + rnd() * .4).toFixed(2)}) contrast(${(.75 + rnd() * .25).toFixed(2)}) saturate(${(.7 + rnd() * .5).toFixed(2)}) sepia(${(rnd() * .25).toFixed(2)})`;
+      x.setTransform(...M); x.beginPath(); x.roundRect(-w / 2, -h / 2, w, h, w * .047); x.save(); x.clip(); x.drawImage(img, -w / 2, -h / 2, w, h); x.restore(); x.filter = 'none';
+      const gl = x.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2); gl.addColorStop(0, `rgba(255,245,225,${rnd() * .16})`); gl.addColorStop(1, `rgba(0,0,15,${rnd() * .2})`); x.fillStyle = gl; x.fillRect(-w / 2, -h / 2, w, h); x.setTransform(1, 0, 0, 1, 0, 0);
+      const D = x.getImageData(0, 0, 1080, 1440); for (let i = 0; i < D.data.length; i += 4) { const z = (Math.random() - .5) * 22; D.data[i] += z; D.data[i + 1] += z; D.data[i + 2] += z; } x.putImageData(D, 0, 0);
+      await new Promise(r => c.toBlob(async b => { x.drawImage(await createImageBitmap(b), 0, 0); r(); }, 'image/jpeg', .75));
+      const j = () => (rnd() - .5) * h * .012, q = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([u, v]) => [M[0] * u + M[2] * v + cx + j(), M[1] * u + M[3] * v + cy + j()]);
+      const t0 = performance.now(), shot = V.snapshot(x, q), none = { sets: new Set(), nums: new Set(), yrs: [] }; V.rank.last = null; V.looks.length = 0; const got = await V.whichPrint(shot, list, async () => foot ? V.tokens(shot.left) : none, async () => foot ? V.tokens(shot.all) : none, async () => foot ? V.tokens(shot.low) : none), ms = performance.now() - t0, L = V.rank.last;
+      const ok = got.pr.id === p.id, sameSet = got.pr.set === p.set; tot.n++; tot.ok += ok; tot.set += sameSet; tot.ms += ms; if (got.sure) { tot.sure++; tot.sureOk += ok; } if (L) { tot.r++; if (L.year) { tot.yr++; tot.yrOk += L.year === +p.rel.slice(0, 4); if (L.year !== +p.rel.slice(0, 4)) odd.push(`${p.set} ${p.rel.slice(0, 4)}→${L.year}`); } if (L.edge) { tot.ed++; tot.edOk += L.edge === p.bc; } } if (!ok && (/★|†|p$|s$/.test(p.no) || p.set === 'plst' || sameSet)) tot.twin++;
+      if (!ok) { const F = o => o ? Object.entries(o.f).map(([k, v]) => k + ' ' + v.toFixed(1)).join(' ') : 'fuera de las finalistas', me = L?.top.find(o => o.p.id === p.id); out.push([`${name}: ${p.set} ${p.no} ${p.rel.slice(0, 4)} ${p.bc}`, `${got.pr.set} ${got.pr.no} ${got.pr.rel.slice(0, 4)} ${got.pr.bc}`, L ? `año ${L.year || '–'} borde ${L.edge || '–'}${L.modern ? ' moderna' : ''}` : 'número', (got.sure ? 'SEGURA. ' : '') + `Elegida: ${F(L?.top.find(o => o.p.id === got.pr.id))} | Buena: ${F(me)}`]); }
+    }
+  }
+  $('t').innerHTML = ''; for (const l of out) { const tr = document.createElement('tr'); l.forEach(v => tr.append(Object.assign(document.createElement('td'), { textContent: v }))); $('t').append(tr); }
+  say(`Ediciones: ${tot.ok} de ${tot.n} exactas, ${tot.set} con la colección acertada. Dadas por seguras ${tot.sure}, de ellas bien ${tot.sureOk}. ${(tot.ms / tot.n / 1000).toFixed(2).replace('.', ',')} s por carta. De los fallos, ${tot.twin} son gemelas (promo, foil, The List o misma colección). Sin número leído ${tot.r}: año leído en ${tot.yr} (bien ${tot.yrOk}; distinto: ${odd.join(', ') || 'ninguno'}), borde en ${tot.ed} (bien ${tot.edOk}).`); $('b').disabled = $('v').disabled = $('e').disabled = false;
+}
+$('e').onclick = () => editions().catch(e => { say('La prueba falló: ' + e.message); $('b').disabled = $('v').disabled = $('e').disabled = false; });
 const go = v => main(v).catch(e => { say('La prueba falló: ' + e.message); $('b').disabled = $('v').disabled = false; }); $('b').onclick = () => go(false); $('v').onclick = () => go(true);
 </script>
 </body>

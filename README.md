@@ -4,7 +4,7 @@ Escáner de cartas de Magic: The Gathering. Pasa cartas por delante de la cámar
 
 - Todo ocurre en el navegador. No hay servidor ni claves, y los vídeos no salen del dispositivo.
 - Sigue varias cartas a la vez, montadas unas sobre otras o en la hoja de una carpeta.
-- Lee el nombre con Tesseract.js y distingue la edición por el número de coleccionista y la imagen.
+- Lee el nombre con Tesseract.js y elige sola la edición por el número de coleccionista, el año del copyright, el borde, el símbolo, el texto y el dibujo. Si no puede confirmarla, pone la más parecida y la marca como probable.
 - Admite vídeos de cualquier calidad. Si el navegador no abre el formato (HEVC, AVI, WMV, MKV…), lo convierte en el propio dispositivo con ffmpeg.
 - Precios de Cardmarket (€) y TCGplayer ($) a través de [Scryfall](https://scryfall.com/docs/api), que los renueva una vez al día.
 - Cada escaneo se graba en el navegador en cuanto se lee el nombre, aunque no haya red; el precio llega después. Si no consigue leer una carta, guarda su foto para que le pongas nombre. Las unidades de una carta son siempre la suma de sus escaneos.
