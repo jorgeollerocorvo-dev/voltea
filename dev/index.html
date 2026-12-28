@@ -699,9 +699,21 @@ function visual(ctx, q) {
   for (let y = 8; y < 80; y++) { side[0].push(L(1, y)); side[1].push(L(61, y)); } for (let x = 8; x < 55; x++) side[2].push(L(x, 1)); for (let y = 6; y < 82; y += 2) for (let x = 5; x < 58; x += 2) all.push(L(x, y));
   const top = all.sort((a, b) => a - b)[all.length * .97 | 0] || 1, m = side.slice(0, 3).map(v => med(v) / top); o.edge = m.filter(v => v > .74).length > 1 && Math.min(...m) > .5 ? 'white' : m.filter(v => v < .34).length > 1 && Math.max(...m) < .6 ? 'black' : ''; return o;
 }
+// Línea del copyright de los marcos anteriores a 2014, que va dentro del marco: dos alturas posibles, quitando el dibujo del fondo
+function copyright(ctx, q) {
+  const W = 1400, H = 80, c = document.createElement('canvas'), x = c.getContext('2d'), R = 20; c.width = W + 40; c.height = (H + 24) * 2 + 24; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); let row = 0;
+  for (const b of BANDS) {
+    const a = Engine.crop(ctx, q, b, W, H), g = new Float32Array(W * H), I = new Float64Array((W + 1) * (H + 1)); for (let i = 0; i < g.length; i++) g[i] = a[i * 3] * .3 + a[i * 3 + 1] * .59 + a[i * 3 + 2] * .11;
+    for (let y = 0; y < H; y++) for (let u = 0, s = 0; u < W; u++) { s += g[y * W + u]; I[(y + 1) * (W + 1) + u + 1] = I[y * (W + 1) + u + 1] + s; }
+    const d = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let u = 0; u < W; u++) { const x0 = Math.max(0, u - R), x1 = Math.min(W, u + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(H, y + R + 1); d[y * W + u] = g[y * W + u] - (I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0)); }
+    let sk = 0; for (let i = 0; i < d.length; i++) sk += d[i] ** 3; { const sign = sk > 0 ? 1 : -1, v = d.map(z => z * sign), srt = Array.from(v).filter((_, i) => i % 7 === 0).sort((a, b) => a - b), k = 255 / Math.max(10, srt[srt.length * .975 | 0]), im = x.createImageData(W, H); for (let i = 0; i < v.length; i++) { const z = 255 - Math.max(0, Math.min(255, (v[i] * k - 40) * 1.2)); im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = z; im.data[i * 4 + 3] = 255; } x.putImageData(im, 20, 20 + row++ * (H + 24)); }
+  }
+  return c;
+}
+const BANDS = [[.07, .922, .74, .951], [.18, .942, .85, .971]];
 function snapshot(ctx, q) {
   const line = (u0, u1, W) => Engine.textCanvas(Engine.crop(ctx, q, [u0, .925, u1, .988], W, 110), W, 110, 'auto');
-  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), low: Engine.textCanvas(Engine.crop(ctx, q, [.05, .938, .96, .984], 1400, 100), 1400, 100, 'auto'), me: Engine.norm(Engine.crop(ctx, q, [0, 0, 1, 1], ...G)), vis: visual(ctx, q) };
+  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), low: copyright(ctx, q), me: Engine.norm(Engine.crop(ctx, q, [0, 0, 1, 1], ...G)), vis: visual(ctx, q) };
 }
 const fix = s => s.replace(/O/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/Z/g, '2').replace(/B/g, '8');
 // Línea de abajo: colección, número y año del copyright (el último, si pone 1993-2003)
@@ -1190,7 +1202,7 @@ $('q').oninput = $('sort').onchange = paintCol;
 dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-x]')) dlg.close(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); retry(); if (camOn && stream?.getVideoTracks()[0]?.readyState === 'ended') stopCam(); } });
 
-if (/[?&]prueba/.test(location.search)) window.voltea = { prepare, prints: Api.prints, snapshot, tokens, whichPrint, rank, looks };   // para la prueba automática
+if (/[?&]prueba/.test(location.search)) window.voltea = { read: c => read(ocr.foot, c), Engine, prepare, prints: Api.prints, snapshot, tokens, whichPrint, rank, looks };   // para la prueba automática
 
 /* Arranque */
 (async () => {
