@@ -691,7 +691,7 @@ const weak = m => m && m.sim >= .74 && m.gap > .02;
 // Lo que hace falta para saber la edición se recorta al momento; así la cámara puede seguir con la carta siguiente
 const G = [16, 22];
 // Zonas que distinguen una edición de otra: [recuadro en la foto, ancho, alto, margen de búsqueda x/y]. Se comparan con la imagen oficial de cada edición
-const ZONES = { sym: [[.80, .55, .97, .63], 68, 45, 6, 8], txt: [[.10, .63, .90, .88], 80, 35, 2, 2], pic: [[.05, .05, .95, .95], 45, 63, 2, 2] };
+const ZONES = { sym: [[.80, .55, .97, .63], 68, 45, 6, 8], txt: [[.10, .63, .90, .88], 80, 35, 2, 2], pic: [[.05, .05, .95, .95], 45, 63, 2, 2], pie: [[.04, .925, .50, .985], 92, 17, 3, 3] };
 const pack = a => { let t = ''; for (let i = 0; i < a.length; i++) t += String.fromCharCode(Math.max(0, Math.min(255, Math.round(a[i])))); return btoa(t); }, unpack = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
 function visual(ctx, q) {
   const o = {}; for (const z in ZONES) { const [b, w, h] = ZONES[z]; o[z] = pack(Engine.crop(ctx, q, b, w, h)); }
@@ -701,38 +701,40 @@ function visual(ctx, q) {
 }
 function snapshot(ctx, q) {
   const line = (u0, u1, W) => Engine.textCanvas(Engine.crop(ctx, q, [u0, .925, u1, .988], W, 110), W, 110, 'auto');
-  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), me: Engine.norm(Engine.crop(ctx, q, [0, 0, 1, 1], ...G)), vis: visual(ctx, q) };
+  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), low: Engine.textCanvas(Engine.crop(ctx, q, [.05, .938, .96, .984], 1400, 100), 1400, 100, 'auto'), me: Engine.norm(Engine.crop(ctx, q, [0, 0, 1, 1], ...G)), vis: visual(ctx, q) };
 }
 const fix = s => s.replace(/O/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/Z/g, '2').replace(/B/g, '8');
 // Línea de abajo: colección, número y año del copyright (el último, si pone 1993-2003)
 const tokens = async c => { const t = await read(ocr.foot, c).then(d => d.text.toUpperCase()).catch(() => ''), k = t.replace(/[^A-Z0-9/]+/g, ' ').split(' ').filter(Boolean).map(fix), y = (k.join(' ').match(/(?:199[3-9]|20[0-4]\d)(?!\d|\/)/g) || []).map(Number).filter(y => y <= new Date().getFullYear() + 1); return { sets: new Set(k), nums: new Set(k.map(x => x.split('/')[0].replace(/^0+/, ''))), yrs: y.length ? [Math.max(...y)] : [] }; };
 const NOEV = { sets: new Set(), nums: new Set(), yrs: [] }, join = (a, b) => ({ sets: new Set([...a.sets, ...b.sets]), nums: new Set([...a.nums, ...b.nums]), yrs: [...a.yrs, ...b.yrs] });
-const evid = (p, t) => ({ st: t.sets.has(fix(p.set.toUpperCase())), no: t.nums.has(fix(p.no.toUpperCase()).replace(/^0+/, '')) && !/^(19|20)\d\d$/.test(p.no) });
+const evid = (p, t) => { const [st, no] = p.set === 'plst' && p.no.includes('-') ? p.no.split('-') : [p.set, p.no]; return { st: t.sets.has(fix(st.toUpperCase())), no: t.nums.has(fix(no.toUpperCase()).replace(/^0+/, '')) && !/^(19|20)\d\d$/.test(no) }; };   // The List lleva impresos la colección y el número originales
 const looks = [];                                              // aspecto de las cartas ya confirmadas en esta sesión
 const know = (me, pr) => { looks.push({ me, pr }); if (looks.length > 400) looks.shift(); };
-async function whichPrint(x, list, first, second) {
+async function whichPrint(x, list, first, second, third) {
   if (list.length === 1) return { pr: list[0], sure: true };
   const t1 = await first() || NOEV, exact = list.filter(p => { const e = evid(p, t1); return e.st && e.no; }), me = x.me || new Float32Array(G[0] * G[1] * 3);
   if (exact.length === 1) { know(me, exact[0]); return { pr: exact[0], sure: true }; }                                            // número y colección leídos: no hace falta bajar imágenes
-  return rank(x, list, join(t1, await second() || NOEV));
+  let ev = join(t1, await second() || NOEV); if (!ev.yrs.length && third && exact.length < 1) ev = join(ev, await third() || NOEV);          // sin año todavía: otra lectura solo de la última línea
+  return rank(x, list, ev);
 }
 // Siempre elige una: la edición que mejor encaja con el año, el número, el borde, el marco, el símbolo, el texto y el dibujo
 async function rank(x, list, ev) {
-  const me = x.me || new Float32Array(G[0] * G[1] * 3), vis = x.vis, cand = list.slice(0, 120), cnt = new Map(); for (const y of ev.yrs) cnt.set(y, (cnt.get(y) || 0) + 1);
-  const year = [...cnt].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0], modern = ['EN', 'E5', 'FR', 'DE', '1T', 'PT', 'JP'].some(k => ev.sets.has(k));
+  const me = x.me || new Float32Array(G[0] * G[1] * 3), vis = x.vis, cnt = new Map(); for (const y of ev.yrs) cnt.set(y, (cnt.get(y) || 0) + 1);
+  const year = [...cnt].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0], modern = ['EN', 'E5', 'FR'].some(k => ev.sets.has(k)), born = p => +((p.set === 'plst' && list.find(o => o.set.toUpperCase() === p.no.split('-')[0])) || p).rel.slice(0, 4);
+  const cand = list.map(p => { const e = evid(p, ev); return { p, w: (e.st ? 2 : 0) + (e.no ? 2 : 0) + (year && born(p) === year ? 2 : 0) + (vis?.edge && p.bc === vis.edge ? 1 : 0) }; }).sort((a, b) => b.w - a.w).slice(0, 220).map(o => o.p);
   const sims = await Promise.all(cand.map(async p => Math.max(...(await Promise.all(p.im.slice(0, 2).map(u => desc(u, G)))).map(d => d ? Engine.corr(me, d) : 0))));
   const sc = cand.map((p, i) => {
-    const { st, no } = evid(p, ev), y = +p.rel.slice(0, 4), d = Math.abs(y - year), f = { sim: 9 * sims[i], id: st && no ? 8 : st ? 3 : no ? (p.no.length > 1 ? 2.5 : .8) : 0 };
+    const { st, no } = evid(p, ev), y = born(p), d = Math.abs(y - year), f = { sim: 9 * sims[i], id: st && no ? 8 : st ? 3 : no ? (p.no.length > 1 ? 2.5 : .8) : 0 };
     f.year = !year ? 0 : d === 0 ? 2.5 : d === 1 ? .3 : -2.5;
     f.edge = !vis?.edge || !p.bc ? 0 : p.bc === vis.edge ? .8 : ['white', 'black'].includes(p.bc) ? -2.5 : -.6;
-    f.frame = !modern || !p.fr ? 0 : p.rel >= '2014-07' ? .8 : -2;
+    f.frame = !modern || !p.fr ? 0 : p.rel >= '2014-07' ? .6 : -1;
     f.prior = p.set === 'plst' ? -.7 : p.bc === 'gold' || p.set === '30a' ? -1.5 : /★|†/.test(p.no) || p.no.endsWith('p') || p.no.endsWith('s') || p.set[0] === 'p' && p.set.length === 4 ? -.8 : p.ty === 'memorabilia' ? -1.5 : p.set === 'sld' || p.ty === 'masterpiece' ? -.3 : 0;
     return { p, both: st && no, f, s: Object.values(f).reduce((a, b) => a + b, 0) };
   }).sort((a, b) => b.s - a.s);
   const top = sc.filter(c => c.s > sc[0].s - 4.5).slice(0, 10);
   if (vis && top.length > 1 && !(top[0].both && !top[1].both)) {                                                                  // lupa: imagen grande solo de las que siguen empatadas
     const mine = Object.fromEntries(Object.keys(ZONES).map(z => [z, vis[z] && unpack(vis[z])]));
-    await Promise.all(top.map(async c => { const im = await zones(c.p.big); for (const z in ZONES) c.f[z] = im && mine[z] ? { sym: 5, txt: 5, pic: 4 }[z] * near(mine[z], im[z], ZONES[z]) : 0; c.s = Object.values(c.f).reduce((a, b) => a + b, 0); }));
+    await Promise.all(top.map(async c => { const im = await zones(c.p.big); for (const z in ZONES) c.f[z] = im && mine[z] ? { sym: 5, txt: 5, pic: 4, pie: 3 }[z] * near(mine[z], im[z], ZONES[z]) : 0; c.s = Object.values(c.f).reduce((a, b) => a + b, 0); }));
     top.sort((a, b) => b.s - a.s);
   }
   rank.last = { top, year, modern, edge: vis?.edge };
@@ -835,7 +837,7 @@ function maybeCopy(t) {                                        // desapareció u
 async function recheck(f, t) {                                 // edición dudosa y la carta sigue delante: vuelve a leer el número de coleccionista
   if (!t.doubt || t.checking || (t.tries = (t.tries || 0) + 1) > 8) return; t.checking = true;
   try {
-    const shot = snapshot(need(f), t.q), k = await tokens(shot[t.tries % 2 ? 'left' : 'all']); t.ev = join(t.ev || NOEV, k);
+    const shot = snapshot(need(f), t.q), k = await tokens(shot[['low', 'left', 'all'][t.tries % 3]]); t.ev = join(t.ev || NOEV, k);
     const list = await Api.prints(t.name), hit = list.filter(p => { const e = evid(p, t.ev); return e.st && e.no; }), new1 = hit.length === 1; let { pr, sure } = new1 ? { pr: hit[0], sure: true } : await rank(shot, list, t.ev);
     const x = scans.get(t.id), e = x?.st === 'ok' && cards.get(x.k); if (!e || e.sure) { if (e?.sure) t.doubt = false; return; }
     if (!sure && pr.id !== e.pr.id) { if (t.alt2 !== pr.id) { t.alt2 = pr.id; return; } }                                         // sin certeza, cambia solo si dos lecturas seguidas coinciden
@@ -861,19 +863,19 @@ function acceptCopy(id, n) {
 }
 async function resolve(me, shot) {
   const x = setScan({ id: me.id, t: Date.now(), src: mode, name: me.name, raw: me.raw, n: 1, st: 'wait', me: Array.from(shot.me), vis: shot.vis }); session.push(x.id); const saved = commit([], [x.id]); paintSession();   // grabada antes de preguntar el precio
-  const a = tokens(shot.left); let b; await saved;
-  if (await settle(x.id, () => a, () => b ||= tokens(shot.all))) return;
+  const a = tokens(shot.left); let b, c; await saved;
+  if (await settle(x.id, () => a, () => b ||= tokens(shot.all), () => c ||= tokens(shot.low))) return;
   const ev = (await Promise.all([a, b ||= tokens(shot.all)])).map(t => [[...t.sets], [...t.nums], t.yrs]), y = scans.get(x.id); if (y?.st === 'wait') { setScan({ ...y, ev }); commit([], [y.id]); }   // sin red: guarda lo leído para acertar la edición luego
   if (last === me) $('curE').textContent = 'Guardada. El precio llegará con la conexión'; if (Date.now() - (resolve.t || 0) > 20000) { resolve.t = Date.now(); toast('Sin conexión con los precios. Sigue escaneando: todo queda guardado.', null, 5000); }
 }
 const busyIds = new Set();
-async function settle(id, first, second) {                     // pone precio y edición a un escaneo guardado
+async function settle(id, first, second, third) {                     // pone precio y edición a un escaneo guardado
   if (busyIds.has(id)) return true; busyIds.add(id);
   try {
     let x = scans.get(id); if (x.raw) { const n = await Api.fuzzy(x.name); if (!(x = scans.get(id))) return true; if (n) { x = setScan({ ...x, name: n, raw: undefined }); const o = tracks.find(t => t.id === id); if (o) o.name = n; } }
     const list = x.raw ? [] : await Api.prints(x.name); if (!(x = scans.get(id)) || x.st !== 'wait') return true;
     if (!list.length) { setScan({ id, t: x.t, src: x.src, name: x.name, n: x.n, st: 'none' }); commit([], [id]); if (last?.id === id) $('curE').textContent = 'No la encuentro en papel'; paint(); return true; }
-    const { pr, sure } = await whichPrint(x, list, first, second); if (scans.get(id)?.st !== 'wait') return true;
+    const { pr, sure } = await whichPrint(x, list, first, second, third); if (scans.get(id)?.st !== 'wait') return true;
     const tr = tracks.find(t => t.id === id), o = tr?.of, ox = o && scans.get(o.id); if (tr) tr.of = null;
     if (ox?.st === 'ok' && cards.get(ox.k)?.pr.id === pr.id && !(tr.apart?.get(o) >= 3)) {                 // era la misma carta vista de otra forma
       scans.delete(id); commit([], [id]); session = session.filter(i => i !== id); tr.id = o.id; tr.dup = o.dup; tracks = tracks.filter(t => t !== o); if (tr.first - o.last > 250) maybeCopy(tr); shown = ox.k; paint(); return true;
