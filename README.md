@@ -9,6 +9,7 @@ Escáner de cartas de Magic: The Gathering. Pasa cartas por delante de la cámar
 - Precios de Cardmarket (€) y TCGplayer ($) a través de [Scryfall](https://scryfall.com/docs/api), que los renueva una vez al día.
 - Cada escaneo se graba en el navegador en cuanto se lee el nombre, aunque no haya red; el precio llega después. Si no consigue leer una carta, guarda su foto para que le pongas nombre. Las unidades de una carta son siempre la suma de sus escaneos.
 - Desde el menú de la colección se exportan cartas y escaneos a CSV y se hacen copias de seguridad.
+- Cada carta enlaza con su ficha en Cardmarket, CardTrader, eBay y Card Kingdom para venderla. «Vender», en la colección, prepara la lista del lote completo y enlaza con tiendas que compran colecciones.
 - `prueba.html` pasa cartas reales de Scryfall por una cámara simulada y comprueba reconocimiento, precio y guardado, sin tocar tu colección.
 
 ## Usarla en local

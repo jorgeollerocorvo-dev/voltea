@@ -89,6 +89,7 @@ nav svg,.ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-wid
 #col header{background:var(--hot);color:#1d0a03;padding:18px 16px 14px;display:grid;gap:12px}
 #tot{font-size:clamp(44px,15vw,68px);line-height:.95}
 #meta{font-size:15px;font-weight:600}
+.top{display:flex;gap:12px;align-items:center;justify-content:space-between}#sell{background:#1d0a03;color:#fff;flex:none}#sell[hidden]{display:none}
 .tools{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
 .tools input,.tools select{min-height:44px;border-radius:11px;border:0;background:#1d0a031f;padding:0 12px;font-size:16px;color:#1d0a03;width:100%}
 .tools input::placeholder{color:#1d0a03b8}
@@ -129,6 +130,11 @@ dialog::backdrop{background:#02100fcc}
 .eds button[aria-pressed=true]{background:var(--panel);box-shadow:inset 0 0 0 2px var(--hot);border-radius:10px}
 .wrap{display:flex;flex-wrap:wrap;gap:8px}.wrap .btn{flex:1 1 140px}
 .note{font-size:14px;color:var(--sub)}
+.shops{display:grid;border-radius:12px;background:var(--panel);overflow:hidden}
+.shops a{display:grid;grid-template-columns:minmax(0,1fr) 20px;gap:2px 12px;align-items:center;min-height:58px;padding:10px 14px;text-decoration:none;color:var(--ink);border-bottom:1px solid var(--line)}
+.shops a:last-child{border-bottom:0}.shops b{font-weight:650}.shops small{grid-column:1;color:var(--sub);font-size:14px;line-height:1.3}
+.shops svg{grid-column:2;grid-row:1/span 2;width:20px;height:20px;fill:none;stroke:var(--sub);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sec{display:grid;gap:8px}.sec h3{font-size:17px;font-weight:700;margin:0}.note.wn{color:var(--warn)}.wrap .btn{text-align:center}
 #toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translate(-50%,-150%);opacity:0;background:var(--ink);color:var(--deep);border-radius:14px;padding:6px 8px 6px 16px;display:flex;gap:12px;align-items:center;min-height:46px;width:max-content;max-width:calc(100% - 24px);transition:.25s;z-index:9;font-weight:600;font-size:15px;pointer-events:none}
 #toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
 #toast button{min-height:44px;padding:0 10px;color:#a8330d;font-weight:750}
@@ -180,7 +186,7 @@ dialog::backdrop{background:#02100fcc}
 
   <section class="view" id="col" aria-label="Colección">
    <header>
-    <div><div id="tot" class="num">0,00 €</div><p id="meta"></p></div>
+    <div><div id="tot" class="num">0,00 €</div><div class="top"><p id="meta"></p><button class="btn" id="sell" hidden>Vender</button></div></div>
     <div class="tools">
      <input type="search" id="q" placeholder="Buscar" aria-label="Buscar en tu colección">
      <select id="sort" aria-label="Ordenar"><option value="new">Recientes</option><option value="val">Más valor</option><option value="chg">Más suben</option><option value="az">Nombre</option></select>
@@ -589,7 +595,7 @@ function paintCol() {
   const f = Engine.flat($('q').value), by = $('sort').value; let all = [...cards.values()], tot = 0, n = 0, ch = 0;
   for (const e of all) { tot += (price(e) || 0) * e.qty; n += e.qty; ch += since(e) * e.qty; }
   const kinds = all.length, odd = [...scans.values()].filter(x => x.st !== 'ok'), wait = odd.filter(x => x.st === 'wait').length, dup = odd.filter(x => x.st === 'dup').length, unkn = odd.filter(x => x.st === 'unk').length, fresh = since1();
-  $('tot').textContent = money(tot);
+  $('tot').textContent = money(tot); $('sell').hidden = !cards.size;
   $('meta').textContent = !n ? (wait ? `${wait} ${wait === 1 ? 'escaneo guardado espera' : 'escaneos guardados esperan'} su precio` : 'Tu colección está vacía') : `${n} ${n === 1 ? 'unidad' : 'unidades'} de ${kinds} ${kinds === 1 ? 'carta' : 'cartas'}${Math.abs(ch) >= .01 ? ` · ${ch > 0 ? 'sube' : 'baja'} ${money(Math.abs(ch))}` : ''}`;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tab)); $('tabS').textContent = odd.length ? `Escaneos (${odd.length} por ver)` : 'Escaneos'; $('sort').hidden = tab !== 'cards';
   let h = '';
@@ -996,12 +1002,14 @@ async function cardSheet(k) {
   let e = cards.get(k); if (!e) return; let list = [e.pr];
   const draw = () => {
     e = cards.get(k); if (!e) { dlg.close(); return; } const v = price(e), top = $('sheet').querySelector('.eds')?.scrollTop, y = dlg.scrollTop;
+    const sell = `<div class="sec"><h3>Vender esta carta</h3>${shopList(sellCard(e))}<p class="note">${e.sure ? '' : '<span class="wn">Confirma antes la edición: cambia mucho el precio.</span> '}${eur(e) == null ? '' : `En Cardmarket, vendida a ${euro(eur(e))}, te quedarían ${euro(net(eur(e)))} tras su comisión del 5 %. `}Comprueba en cada web que la versión es la tuya.</p></div>`;
+    const eds = `<div><p style="font-weight:650;margin-bottom:8px">${e.sure ? 'Edición' : '<span class="wn">Toca la edición correcta</span>'}</p><div class="eds">${list.map(p => `<button data-p="${esc(p.id)}" aria-pressed="${p.id === e.pr.id}"><img src="${link(p.im[0] || '')}" alt="" loading="lazy"><span>${esc(p.sn)}<br><small class="sm">${esc(p.set.toUpperCase())} ${esc(p.no)} · ${esc(p.rel.slice(0, 4))}${p.fx ? ' · ' + esc(p.fx) : ''}</small></span><span class="num">${esc(val(p.p, p.fin.includes(e.fin) ? e.fin : best(p)) == null ? '–' : money(val(p.p, p.fin.includes(e.fin) ? e.fin : best(p))))}</span></button>`).join('')}</div></div>`;
     sheet(`${head(e.pr.name)}<div class="duo"><img src="${link(e.pr.big || e.pr.im[0] || '')}" alt=""><div><div class="num">${esc(money(v))}</div><p class="sm" style="margin:6px 0 12px">${esc(e.pr.sn)} · ${esc(e.pr.set.toUpperCase())} ${esc(e.pr.no)}<br>${S.cur === 'eur' ? 'Cardmarket' : 'TCGplayer'}, precio diario</p><div class="step"><button data-q="-1" aria-label="Quitar una">−</button><output class="num" aria-label="Unidades">${e.qty}</output><button data-q="1" aria-label="Sumar una">+</button></div></div></div>
     ${e.pr.fin.length > 1 ? `<div class="seg">${e.pr.fin.map(f => `<button data-f="${esc(f)}" aria-pressed="${f === e.fin}">${esc(finN[f] || f)}</button>`).join('')}</div>` : ''}
     <div><div class="fld"><label for="paid">Pagado por carta</label><input id="paid" type="number" inputmode="decimal" min="0" step="0.01" value="${e.paid ?? ''}" placeholder="0,00"></div><p class="note" id="mar"></p></div>
-    <div><p style="font-weight:650;margin-bottom:8px">${e.sure ? 'Edición' : '<span class="wn">Toca la edición correcta</span>'}</p><div class="eds">${list.map(p => `<button data-p="${esc(p.id)}" aria-pressed="${p.id === e.pr.id}"><img src="${link(p.im[0] || '')}" alt="" loading="lazy"><span>${esc(p.sn)}<br><small class="sm">${esc(p.set.toUpperCase())} ${esc(p.no)} · ${esc(p.rel.slice(0, 4))}${p.fx ? ' · ' + esc(p.fx) : ''}</small></span><span class="num">${esc(val(p.p, p.fin.includes(e.fin) ? e.fin : best(p)) == null ? '–' : money(val(p.p, p.fin.includes(e.fin) ? e.fin : best(p))))}</span></button>`).join('')}</div></div>
-    <div class="wrap"><a class="btn" target="_blank" rel="noopener" href="${link(e.pr.cm)}">Cardmarket</a><a class="btn" target="_blank" rel="noopener" href="${link(e.pr.tcg)}">TCGplayer</a><button class="btn" data-del>Eliminar</button></div>`);
-    const eds = $('sheet').querySelector('.eds'); if (top != null) eds.scrollTop = top; dlg.scrollTop = y;
+    ${e.sure ? sell + eds : eds + sell}
+    <div class="wrap"><a class="btn" target="_blank" rel="noopener" href="${link(e.pr.tcg)}">Precio en TCGplayer</a><button class="btn" data-del>Eliminar</button></div>`);
+    const box = $('sheet').querySelector('.eds'); if (top != null) box.scrollTop = top; dlg.scrollTop = y;
     const mar = () => { const p = cards.get(k)?.paid; $('mar').textContent = p == null || v == null ? 'Anótalo para ver tu margen.' : `Margen: ${v >= p ? '+' : '−'}${money(Math.abs(v - p))} por carta${p ? ` (${v >= p ? '+' : '−'}${Math.round(Math.abs(v / p - 1) * 100)} %)` : ''}, sin comisiones ni envío.`; }; mar();
     $('paid').oninput = x => { const n = parseFloat(x.target.value); save({ ...cards.get(k), paid: isFinite(n) && n >= 0 ? n : null }); mar(); };
   };
@@ -1014,6 +1022,52 @@ async function cardSheet(k) {
   };
   const del = e => { const undo = removeCard(e.k); dlg.close(); paint(); toast(`${e.pr.name} eliminada (${e.qty} ${e.qty === 1 ? 'unidad' : 'unidades'})`, undo); };
   try { const l = await Api.prints(e.pr.name); if (l.length && dlg.open && cards.get(k)) { list = l; draw(); } } catch {}
+}
+/* Venta: enlaces a la ficha de cada carta y lista para vender el lote */
+const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const euro = v => v.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }), eur = e => val(e.pr.p, e.fin, 'eur');
+const net = v => v - Math.min(100, Math.ceil(v * 5 - 1e-9) / 100);                      // Cardmarket: 5 % por artículo, máximo 100 €
+const shopList = l => `<div class="shops">${l.map(([n, d, u]) => `<a target="_blank" rel="noopener" href="${link(u)}"><b>${esc(n)}</b><small>${esc(d)}</small><svg viewBox="0 0 24 24"><path d="M8 16 16 8M9 8h7v7"/></svg></a>`).join('')}</div>`;
+function sellCard(e) {
+  const q = encodeURIComponent, n = e.pr.name, front = n.split(' // ')[0], foil = e.fin === 'nonfoil' ? '' : ' foil', what = `${front} ${e.pr.sn}${foil}`;
+  return [
+    ['Cardmarket', 'Abre esta carta. Para venderla en España y Europa', /^https:/.test(e.pr.cm) ? e.pr.cm : `https://www.cardmarket.com/en/Magic/Products/Search?searchString=${q(front)}`],
+    ['CardTrader', 'Abre esta carta, pestaña «Vende». Llega a compradores de todo el mundo', `https://www.cardtrader.com/es-ES/cards/${slug(n)}-${slug(e.pr.sn)}`],
+    ['eBay: crear anuncio', 'Con el título ya escrito. España y extranjero', `https://www.ebay.es/sl/prelist/suggest?title=${q(`${what} ${e.pr.no} Magic MTG`.slice(0, 80))}`],
+    ['eBay: ventas cerradas', 'A cuánto se ha vendido de verdad. Pide iniciar sesión', `https://www.ebay.es/sch/i.html?_nkw=${q(`${what} mtg`)}&LH_Sold=1&LH_Complete=1`],
+    ['Card Kingdom (EE. UU.)', 'Cuánto te paga la tienda en dólares', `https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bname%5D=${q(front)}`]
+  ];
+}
+const byVal = () => [...cards.values()].sort((a, b) => (eur(b) ?? 0) * b.qty - (eur(a) ?? 0) * a.qty);
+const ckSet = n => ({ 'The List': 'Mystery Booster/The List', 'Mystery Booster': 'Mystery Booster/The List', 'Doctor Who': 'Universes Beyond: Doctor Who', Fallout: 'Universes Beyond: Fallout', 'Warhammer 40,000 Commander': 'Universes Beyond: Warhammer 40,000' })[n] || n.replace(/^(?!Foundations|Star Trek|Reality Fracture)(.+) Commander$/, '$1 Commander Decks');   // nombres de Card Kingdom
+const lotCsv = () => 'title,edition,foil,quantity\r\n' + byVal().map(e => `"${(e.pr.im.length > 1 ? e.pr.name.split(' // ')[0] : e.pr.name).replace(/"/g, '""')}","${ckSet(e.pr.sn).replace(/"/g, '""')}",${e.fin === 'nonfoil' ? 0 : 1},${e.qty}`).join('\r\n');
+function lotText(en) {
+  const l = byVal(), n = l.reduce((a, e) => a + e.qty, 0), tot = l.reduce((a, e) => a + (eur(e) ?? 0) * e.qty, 0), no = l.filter(e => eur(e) == null).length, odd = l.some(e => !e.sure);
+  const f = e => e.fin === 'nonfoil' ? '' : ` ${finN[e.fin].toLowerCase()}`, m = v => en ? `€${v.toFixed(2)}` : euro(v);
+  return [en ? `Magic: The Gathering lot, ${n} cards (${l.length} different)` : `Lote de Magic: The Gathering, ${n} cartas (${l.length} distintas)`,
+    `${en ? 'Cardmarket reference value' : 'Valor de referencia en Cardmarket'}: ${m(tot)} (${day()})${no ? en ? `, ${no} without price` : `, ${no} sin precio` : ''}`, '',
+    ...l.map(e => `${e.qty}x ${e.pr.name} [${e.pr.set.toUpperCase()} ${e.pr.no}]${f(e)}${e.sure ? '' : ' (*)'}${eur(e) == null ? '' : ` ${m(eur(e))}`}`),
+    ...(odd ? ['', en ? '(*) edition to be confirmed' : '(*) edición por confirmar'] : [])].join('\n');
+}
+function sellSheet() {
+  const l = byVal(), n = l.reduce((a, e) => a + e.qty, 0), tot = l.reduce((a, e) => a + (eur(e) ?? 0) * e.qty, 0), odd = l.filter(e => !e.sure).length;
+  sheet(`${head('Vender')}
+  <div class="sec"><p>${n} ${n === 1 ? 'unidad' : 'unidades'}, ${euro(tot)} a precio de Cardmarket. Una tienda paga bastante menos por el lote, a cambio de comprarlo de una vez.</p>${odd ? `<p class="note wn">${odd} ${odd === 1 ? 'carta tiene' : 'cartas tienen'} la edición por confirmar. Revísalas antes de vender.</p>` : ''}</div>
+  <div class="sec"><h3>1. Prepara la lista</h3><div class="wrap"><button class="btn main" data-l="es">Copiar lista</button><button class="btn" data-l="en">Copiar en inglés</button><button class="btn" data-l="ck">CSV para Card Kingdom</button><button class="btn" data-l="csv">CSV con todo</button></div><p class="note">Pégala en el formulario de la tienda o en tu anuncio. Añade tú el estado y el idioma de las cartas, que la app no los sabe.</p></div>
+  <div class="sec"><h3>2. Todo de una vez, en España y Europa</h3>${shopList([
+    ['Magic Barcelona', 'Compra cartas, mazos y colecciones. Por formulario y envío', 'https://www.magicbarcelona.net/vende-tus-cartas/'],
+    ['VenderCartasMagic.es', 'Solo colecciones enviadas desde España. Etiqueta de envío pagada', 'https://vendercartasmagic.es/'],
+    ['Three for One Trading (Austria)', 'Desde 500 € pagan ellos la recogida en toda Europa', 'https://www.threeforonetrading.com/en/send-in-your-magic-collection'],
+    ['Wallapop', 'Venta directa a un particular', 'https://es.wallapop.com/']])}</div>
+  <div class="sec"><h3>A Estados Unidos u otro país</h3>${shopList([
+    ['Card Kingdom (EE. UU.)', 'Sube el CSV y verás lo que paga por cada carta', 'https://www.cardkingdom.com/static/csvImport'],
+    ['eBay: anunciar el lote', 'Un solo anuncio, visible en todo el mundo', `https://www.ebay.es/sl/prelist/suggest?title=${encodeURIComponent('Lote cartas Magic The Gathering MTG')}`]])}<p class="note">Si Card Kingdom no reconoce alguna carta del CSV, corrígela allí con el lápiz. El envío tiene que ir con los aranceles pagados por ti (DDP): si no, devuelven el paquete.</p></div>
+  <div class="sec"><h3>Carta a carta</h3><p class="note">Es lo que más dinero deja. Toca una carta de tu colección y tendrás el enlace a su ficha en Cardmarket, CardTrader y eBay.</p></div>`);
+  $('sheet').onclick = async x => {
+    const b = x.target.closest('[data-l]'), a = b?.dataset.l; if (!a) return;
+    if (a === 'ck') return download('voltea-card-kingdom.csv', lotCsv(), 'text/csv'); if (a === 'csv') return download('voltea-coleccion.csv', csv(), 'text/csv');
+    const t = lotText(a === 'en'), was = b.textContent; try { await navigator.clipboard.writeText(t); b.textContent = 'Copiada'; setTimeout(() => { b.textContent = was; }, 1800); } catch { download('voltea-lista.txt', t, 'text/plain'); }
+  };
 }
 function findSheet(id) {
   if (typeof id !== 'string') id = null; const photo = scans.get(id)?.img;
@@ -1074,7 +1128,7 @@ $('file').onclick = e => { e.target.value = ''; };                  // se vacía
 $('file').onchange = e => { const f = e.target.files[0]; if (f) runVideo(f); };
 $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Seguir' : 'Pausar'; };
 $('torch').onclick = async () => { const on = $('torch').getAttribute('aria-pressed') !== 'true'; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', on); } catch { toast('La linterna no está disponible'); } };
-$('find').onclick = findSheet; $('cfg').onclick = cfgSheet; $('more').onclick = moreSheet;
+$('find').onclick = findSheet; $('cfg').onclick = cfgSheet; $('more').onclick = moreSheet; $('sell').onclick = sellSheet;
 $('flip').onclick = $('curE').onclick = () => shown && cardSheet(shown);
 $('plus').onclick = () => { const e = cards.get(shown); if (!e) return; adjust(e.k, 1); paint(); toast(`${e.pr.name}: ${e.qty + 1} unidades`); };
 $('foil').onclick = () => { const e = cards.get(shown); if (!e) return; const f = e.fin === 'nonfoil' ? e.pr.fin.find(x => x !== 'nonfoil') : 'nonfoil'; if (!f) return; shown = move(e, e.pr, f, 1, e.sure).k; paint(); };   // solo la última unidad
