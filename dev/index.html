@@ -717,8 +717,8 @@ function snapshot(ctx, q) {
 }
 const fix = s => s.replace(/O/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/Z/g, '2').replace(/B/g, '8');
 // Línea de abajo: colección, número y año del copyright (el último, si pone 1993-2003)
-const tokens = async c => { const t = await read(ocr.foot, c).then(d => d.text.toUpperCase()).catch(() => ''), k = t.replace(/[^A-Z0-9/]+/g, ' ').split(' ').filter(Boolean).map(fix), y = (k.join(' ').match(/(?:199[3-9]|20[0-4]\d)(?!\d|\/)/g) || []).map(Number).filter(y => y <= new Date().getFullYear() + 1); return { sets: new Set(k), nums: new Set(k.map(x => x.split('/')[0].replace(/^0+/, ''))), yrs: y.length ? [Math.max(...y)] : [] }; };
-const NOEV = { sets: new Set(), nums: new Set(), yrs: [] }, join = (a, b) => ({ sets: new Set([...a.sets, ...b.sets]), nums: new Set([...a.nums, ...b.nums]), yrs: [...a.yrs, ...b.yrs] });
+const tokens = async c => { const t = await read(ocr.foot, c).then(d => d.text.toUpperCase()).catch(() => ''), k = t.replace(/[^A-Z0-9/]+/g, ' ').split(' ').filter(Boolean).map(fix), y = (k.join(' ').match(/(?:199[3-9]|20[0-4]\d)(?!\d|\/)/g) || []).map(Number).filter(y => y <= new Date().getFullYear() + 1); return { sets: new Set(k), nums: new Set(k.map(x => x.split('/')[0].replace(/^0+/, ''))), yrs: y.length ? [Math.max(...y)] : [], mod: /\b[A-Z0-9]{3,5}\s*[^A-Z0-9\s]{1,2}\s*(EN|SP|ES|FR|DE|IT|PT|JP)\b/.test(t) }; };
+const NOEV = { sets: new Set(), nums: new Set(), yrs: [] }, join = (a, b) => ({ sets: new Set([...a.sets, ...b.sets]), nums: new Set([...a.nums, ...b.nums]), yrs: [...a.yrs, ...b.yrs], mod: a.mod || b.mod });
 const evid = (p, t) => { const [st, no] = p.set === 'plst' && p.no.includes('-') ? p.no.split('-') : [p.set, p.no]; return { st: t.sets.has(fix(st.toUpperCase())), no: t.nums.has(fix(no.toUpperCase()).replace(/^0+/, '')) && !/^(19|20)\d\d$/.test(no) }; };   // The List lleva impresos la colección y el número originales
 const looks = [];                                              // aspecto de las cartas ya confirmadas en esta sesión
 const know = (me, pr) => { looks.push({ me, pr }); if (looks.length > 400) looks.shift(); };
@@ -732,7 +732,7 @@ async function whichPrint(x, list, first, second, third) {
 // Siempre elige una: la edición que mejor encaja con el año, el número, el borde, el marco, el símbolo, el texto y el dibujo
 async function rank(x, list, ev) {
   const me = x.me || new Float32Array(G[0] * G[1] * 3), vis = x.vis, cnt = new Map(); for (const y of ev.yrs) cnt.set(y, (cnt.get(y) || 0) + 1);
-  const year = [...cnt].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0], modern = ['EN', 'E5', 'FR'].some(k => ev.sets.has(k)), born = p => +((p.set === 'plst' && list.find(o => o.set.toUpperCase() === p.no.split('-')[0])) || p).rel.slice(0, 4);
+  const year = [...cnt].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0], modern = ev.mod, born = p => +((p.set === 'plst' && list.find(o => o.set.toUpperCase() === p.no.split('-')[0])) || p).rel.slice(0, 4);
   const cand = list.map(p => { const e = evid(p, ev); return { p, w: (e.st ? 2 : 0) + (e.no ? 2 : 0) + (year && born(p) === year ? 2 : 0) + (vis?.edge && p.bc === vis.edge ? 1 : 0) }; }).sort((a, b) => b.w - a.w).slice(0, 220).map(o => o.p);
   const sims = await Promise.all(cand.map(async p => Math.max(...(await Promise.all(p.im.slice(0, 2).map(u => desc(u, G)))).map(d => d ? Engine.corr(me, d) : 0))));
   const sc = cand.map((p, i) => {
@@ -877,7 +877,7 @@ async function resolve(me, shot) {
   const x = setScan({ id: me.id, t: Date.now(), src: mode, name: me.name, raw: me.raw, n: 1, st: 'wait', me: Array.from(shot.me), vis: shot.vis }); session.push(x.id); const saved = commit([], [x.id]); paintSession();   // grabada antes de preguntar el precio
   const a = tokens(shot.left); let b, c; await saved;
   if (await settle(x.id, () => a, () => b ||= tokens(shot.all), () => c ||= tokens(shot.low))) return;
-  const ev = (await Promise.all([a, b ||= tokens(shot.all)])).map(t => [[...t.sets], [...t.nums], t.yrs]), y = scans.get(x.id); if (y?.st === 'wait') { setScan({ ...y, ev }); commit([], [y.id]); }   // sin red: guarda lo leído para acertar la edición luego
+  const ev = (await Promise.all([a, b ||= tokens(shot.all)])).map(t => [[...t.sets], [...t.nums], t.yrs, t.mod]), y = scans.get(x.id); if (y?.st === 'wait') { setScan({ ...y, ev }); commit([], [y.id]); }   // sin red: guarda lo leído para acertar la edición luego
   if (last === me) $('curE').textContent = 'Guardada. El precio llegará con la conexión'; if (Date.now() - (resolve.t || 0) > 20000) { resolve.t = Date.now(); toast('Sin conexión con los precios. Sigue escaneando: todo queda guardado.', null, 5000); }
 }
 const busyIds = new Set();
@@ -898,7 +898,7 @@ async function settle(id, first, second, third) {                     // pone pr
 const BOOT = Date.now(); let retrying = false;
 async function retry() {                                       // escaneos que se quedaron sin precio: al abrir, al volver la red y cada poco
   if (retrying) return; retrying = true;
-  try { for (const x of [...scans.values()].filter(x => x.st === 'wait' && (x.t < BOOT || Date.now() - x.t > 4000))) { const [a, b] = (x.ev || []).map(([s, n, y]) => ({ sets: new Set(s), nums: new Set(n), yrs: y || [] })); if (!await settle(x.id, async () => a, async () => b)) break; } } finally { retrying = false; }
+  try { for (const x of [...scans.values()].filter(x => x.st === 'wait' && (x.t < BOOT || Date.now() - x.t > 4000))) { const [a, b] = (x.ev || []).map(([s, n, y, mod]) => ({ sets: new Set(s), nums: new Set(n), yrs: y || [], mod })); if (!await settle(x.id, async () => a, async () => b)) break; } } finally { retrying = false; }
 }
 const clean = t => t.replace(/[^\p{L}\p{N}' ,-]/gu, ' ').split(/\s+/).filter(w => w.length > 1).join(' ').replace(/^[ ,'-]+|[ ,'-]+$/g, '');
 async function foreign(text) {                                 // cartas en español u otros idiomas: pregunta por el nombre impreso
