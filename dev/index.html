@@ -737,7 +737,7 @@ async function rank(x, list, ev) {
   const sims = await Promise.all(cand.map(async p => Math.max(...(await Promise.all(p.im.slice(0, 2).map(u => desc(u, G)))).map(d => d ? Engine.corr(me, d) : 0))));
   const sc = cand.map((p, i) => {
     const { st, no } = evid(p, ev), y = born(p), d = Math.abs(y - year), f = { sim: 9 * sims[i], id: st && no ? 8 : st ? 3 : no ? (p.no.length > 1 ? 2.5 : .8) : 0 };
-    f.year = !year ? 0 : d === 0 ? 2.5 : d === 1 ? .3 : -2.5;
+    f.year = !year ? 0 : (cnt.get(year) > 1 ? 1 : .6) * (d === 0 ? 2.5 : d === 1 ? .3 : blurry(y, year) ? -.6 : -2.5);
     f.edge = !vis?.edge || !p.bc ? 0 : p.bc === vis.edge ? .8 : ['white', 'black'].includes(p.bc) ? -2.5 : -.6;
     f.frame = !modern || !p.fr ? 0 : p.rel >= '2014-07' ? .6 : -1;
     f.prior = p.set === 'plst' ? -.7 : p.bc === 'gold' || p.set === '30a' ? -1.5 : /★|†/.test(p.no) || p.no.endsWith('p') || p.no.endsWith('s') || p.set[0] === 'p' && p.set.length === 4 ? -.8 : p.ty === 'memorabilia' ? -1.5 : p.set === 'sld' || p.ty === 'masterpiece' ? -.3 : 0;
@@ -754,6 +754,7 @@ async function rank(x, list, ev) {
   const twin = looks.filter(l => l.pr.name === list[0].name).map(l => ({ l, c: Engine.corr(me, l.me) })).sort((a, b) => b.c - a.c)[0], pr = twin?.c > .93 && top.find(c => c.p.id === twin.l.pr.id && c.s > top[0].s - 1.5)?.p;
   return { pr: pr || top[0].p, sure: !!pr };
 }
+const blurry = (a, b) => [...String(a)].every((c, i) => { const o = String(b)[i]; return c === o || ['20', '80', '60', '38', '56', '17', '68'].some(p => p.includes(c) && p.includes(o)); });   // 2026 mal leído como 2006
 // Parecido de una zona con la de la imagen oficial, probando pequeños desplazamientos (el borde detectado nunca es exacto)
 function near(a, b, [, w, h, mx, my]) {
   const W = w + mx * 2, n = w * h; let best = -1; const m = [0, 0, 0], sa = [0, 0, 0];
