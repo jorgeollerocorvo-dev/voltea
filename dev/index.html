@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Voltea: escáner de cartas Magic</title>
+<meta name="description" content="Escanea cartas de Magic con la cámara o desde un vídeo, mira su precio al momento y guárdalas en tu colección.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a2a2c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voltea">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a2a2c'/%3E%3Crect x='14' y='12' width='26' height='37' rx='4' fill='%23eef5ee' transform='rotate(-10 27 30)'/%3E%3Crect x='25' y='15' width='26' height='37' rx='4' fill='%23ff6b3d' transform='rotate(8 38 33)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://api.scryfall.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://cards.scryfall.io">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a2a2c;--deep:#061d1f;--panel:#103b3d;--line:#24565a;--ink:#eef5ee;--sub:#a5c6bf;--hot:#ff6b3d;--warn:#ffc24b;--up:#b9e35a;--r:14px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+[hidden]{display:none!important}
+h1,h2,p{margin:0}
+.num{font-variant-numeric:tabular-nums;font-stretch:80%;font-weight:750;letter-spacing:-.01em}
+.btn{min-height:46px;padding:0 18px;border-radius:12px;background:var(--panel);font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--ink)}
+.btn.main{background:var(--hot);color:#1d0a03}
+.btn:disabled{opacity:.45}
+#app{height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;padding-top:env(safe-area-inset-top)}
+.view{display:none;min-height:0;height:100%}
+.view.on{display:grid}
+nav{display:grid;grid-template-columns:repeat(3,1fr);background:var(--deep);padding-bottom:env(safe-area-inset-bottom)}
+nav button{min-height:56px;font-size:14px;font-weight:600;color:var(--sub);display:grid;place-content:center;justify-items:center;gap:3px}
+nav button[aria-selected=true]{color:var(--ink)}
+nav button[aria-selected=true] svg{color:var(--hot)}
+nav svg,.ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ico{width:46px;height:46px;border-radius:50%;background:#061d1fcc;display:grid;place-items:center}
+.ico[aria-pressed=true]{background:var(--warn);color:#241700}
+
+/* Escáner */
+#scan{grid-template-rows:minmax(0,1fr) auto}
+#stage{position:relative;overflow:hidden;background:var(--deep)}
+#vid,#shot,#ov{position:absolute;inset:0;width:100%;height:100%}#shot{object-fit:contain}
+#vid{object-fit:cover}
+#stage.file #vid{object-fit:contain}
+#top{position:absolute;inset:10px 10px auto;display:flex;gap:8px;align-items:center}
+#sum{background:#061d1fcc;border-radius:23px;min-height:46px;padding:0 16px;display:flex;align-items:center;gap:8px;margin-right:auto}
+#sum{white-space:nowrap;overflow:hidden}#sum b{font-size:20px;flex:none}#sum span{color:var(--sub);font-size:14px;overflow:hidden;text-overflow:ellipsis}
+#hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:#061d1fd9;padding:7px 14px;border-radius:18px;font-size:14px;width:max-content;max-width:calc(100% - 24px);text-align:center}
+#start{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;padding:76px 24px 24px;background:radial-gradient(circle at 50% 38%,#17575a,var(--deep) 72%)}
+#start h1{font-size:clamp(30px,9vw,44px);line-height:1.05;font-stretch:85%;font-weight:800;text-wrap:balance;max-width:12em}
+#start p{color:var(--sub);max-width:34ch}
+.fan{position:relative;width:200px;height:150px}
+.fan i{position:absolute;left:62px;top:12px;width:76px;height:106px;border-radius:7px;transform-origin:50% 130%;box-shadow:0 6px 18px #0006}
+.back{background:radial-gradient(ellipse 34% 40% at 50% 50%,var(--hot) 0 34%,#0000 35%),radial-gradient(ellipse 74% 78% at 50% 50%,#0000 0 60%,#eef5ee 61% 65%,#0000 66%),#145558;border:4px solid var(--deep)}
+.fan i:nth-child(1){transform:rotate(-24deg)}.fan i:nth-child(2){transform:rotate(-8deg)}.fan i:nth-child(3){transform:rotate(8deg)}
+.fan i:nth-child(4){transform:rotate(24deg);background:linear-gradient(#eef5ee 0 12%,#ff6b3d 12% 56%,#eef5ee 56%);border:4px solid var(--deep)}
+#prog{position:absolute;inset:auto 0 0;height:5px;background:#0006}#prog i{display:block;height:100%;width:0;background:var(--hot)}
+
+#now{background:var(--panel);padding:12px;display:grid;gap:10px}
+#cur{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:101px}
+.flip{width:72px;height:101px;perspective:600px}
+.flip>div{position:relative;height:100%;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,1.3,.5,1);transform:rotateY(180deg)}
+.flip.on>div{transform:none}
+.flip img,.flip .back{position:absolute;inset:0;width:100%;height:100%;border-radius:5px;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.flip .back{transform:rotateY(180deg)}
+#cur h2{font-size:18px;line-height:1.15;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#cur .ed{color:var(--sub);font-size:14px;margin-top:3px;text-align:left}
+#cur .ed.q{color:var(--warn);text-decoration:underline;text-underline-offset:3px;min-height:32px}
+#price{font-size:clamp(28px,9vw,38px);line-height:1;text-align:right}
+#price.big{color:var(--warn)}
+#acts{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}
+#acts button{min-width:44px;min-height:44px;padding:0 10px;border-radius:11px;background:#ffffff14;font-weight:650;font-size:14px}
+#acts button[aria-pressed=true]{background:var(--warn);color:#241700}
+#strip{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px}
+#strip:empty{display:none}
+#strip button{flex:none;width:52px;text-align:center;font-size:13px}
+#strip img{display:block;width:52px;height:73px;border-radius:4px;background:var(--line);margin-bottom:2px}
+#vctl{display:flex;gap:8px}#vctl .btn{flex:1;background:#ffffff14}
+
+/* Colección */
+#col{grid-template-rows:auto minmax(0,1fr)}
+#col header{background:var(--hot);color:#1d0a03;padding:18px 16px 14px;display:grid;gap:12px}
+#tot{font-size:clamp(44px,15vw,68px);line-height:.95}
+#meta{font-size:15px;font-weight:600}
+.top{display:flex;gap:12px;align-items:center;justify-content:space-between}#sell{background:#1d0a03;color:#fff;flex:none}#sell[hidden]{display:none}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+.tools input,.tools select{min-height:44px;border-radius:11px;border:0;background:#1d0a031f;padding:0 12px;font-size:16px;color:#1d0a03;width:100%}
+.tools input::placeholder{color:#1d0a03b8}
+.tools .ico{background:#1d0a031f;border-radius:11px;width:44px;height:44px}
+#list{overflow-y:auto;padding:4px 0 20px;-webkit-overflow-scrolling:touch}
+.row{width:100%;display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 16px;text-align:left;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 83px}
+.row img{width:46px;height:64px;border-radius:4px;background:var(--line);display:block}
+.row b{display:block;font-weight:650;line-height:1.2}
+.row small,.sm{color:var(--sub);font-size:14px}
+.row .p{text-align:right;font-size:19px}
+#tabs{background:#1d0a031f}#tabs button{color:#1d0a03}#tabs button[aria-pressed=true]{background:#1d0a03;color:#fff}
+.row small{display:block}.row .u{color:var(--ink);font-weight:650}.odd .q{width:46px;height:64px;border-radius:4px;background:var(--panel);display:grid;place-items:center;font-size:24px;font-weight:700;color:var(--warn)}.odd .wn{color:var(--warn)}.p2{display:grid;gap:6px}.p2 .btn{padding:0 12px;min-height:44px;font-size:14px}
+.ban{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--panel);margin:8px 12px;padding:10px 10px 10px 14px;border-radius:12px;font-size:15px}.ban .btn{background:#ffffff14;flex:none}.ban .btn.main{background:var(--hot)}
+.up,.row small.up{color:var(--up)}.down,.row small.down{color:#ff9d86}.wn{color:var(--warn)}
+.empty{padding:44px 24px;text-align:center;color:var(--sub);display:grid;gap:14px;justify-items:center}
+
+/* Hojas */
+dialog{border:0;padding:0;margin:auto auto 0;width:min(560px,100%);max-width:100%;max-height:90dvh;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;overflow-y:auto}
+dialog::backdrop{background:#02100fcc}
+.sh{padding:18px 16px calc(20px + env(safe-area-inset-bottom));display:grid;gap:16px}
+.hd{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.hd h2{font-size:24px;line-height:1.1;font-stretch:88%;font-weight:750}
+.hd .ico{flex:none;background:var(--panel)}
+.duo{display:grid;grid-template-columns:128px minmax(0,1fr);gap:16px}
+.duo img{width:128px;height:179px;border-radius:7px;background:var(--line)}
+.duo .num{font-size:40px;line-height:1}
+.seg{display:flex;background:var(--deep);border-radius:12px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:44px;border-radius:9px;font-size:14px;font-weight:650;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--deep)}
+.step{display:flex;align-items:center;gap:6px}.step button{width:46px;height:46px;border-radius:12px;background:var(--panel);font-size:24px}.step output{min-width:40px;text-align:center;font-size:22px}
+.fld{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px}
+.fld input[type=number],.fld input[type=text],.sh input[type=search]{width:120px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--deep);padding:0 12px;font-size:16px}
+.sh input[type=search]{width:100%}
+.fld input[type=checkbox]{width:26px;height:26px;accent-color:var(--hot)}
+.eds{display:grid;max-height:300px;overflow-y:auto;border-radius:12px;background:var(--deep)}
+.eds button{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;padding:7px 12px;min-height:58px;border-bottom:1px solid var(--line);font-size:15px}
+.eds img{width:34px;height:47px;border-radius:3px;background:var(--line)}
+.eds button[aria-pressed=true]{background:var(--panel);box-shadow:inset 0 0 0 2px var(--hot);border-radius:10px}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}.wrap .btn{flex:1 1 140px}
+.note{font-size:14px;color:var(--sub)}
+.shops{display:grid;border-radius:12px;background:var(--panel);overflow:hidden}
+.shops a{display:grid;grid-template-columns:minmax(0,1fr) 20px;gap:2px 12px;align-items:center;min-height:58px;padding:10px 14px;text-decoration:none;color:var(--ink);border-bottom:1px solid var(--line)}
+.shops a:last-child{border-bottom:0}.shops b{font-weight:650}.shops small{grid-column:1;color:var(--sub);font-size:14px;line-height:1.3}
+.shops svg{grid-column:2;grid-row:1/span 2;width:20px;height:20px;fill:none;stroke:var(--sub);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sec{display:grid;gap:8px}.sec h3{font-size:17px;font-weight:700;margin:0}.note.wn{color:var(--warn)}.wrap .btn{text-align:center}
+#toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translate(-50%,-150%);opacity:0;background:var(--ink);color:var(--deep);border-radius:14px;padding:6px 8px 6px 16px;display:flex;gap:12px;align-items:center;min-height:46px;width:max-content;max-width:calc(100% - 24px);transition:.25s;z-index:9;font-weight:600;font-size:15px;pointer-events:none}
+#toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+#toast button{min-height:44px;padding:0 10px;color:#a8330d;font-weight:750}
+@media(min-width:900px){
+ #scan.on{grid-template:minmax(0,1fr)/minmax(0,1fr) 380px}
+ #now{align-content:start;padding:20px;gap:20px}
+ #strip{flex-wrap:wrap;margin:0;padding:0;overflow-y:auto;max-height:60dvh}
+ #col header{grid-template-columns:auto 1fr;align-items:end;padding-inline:max(16px,calc(50vw - 480px))}.tools{max-width:460px;justify-self:end;width:100%}
+ .row{padding-inline:max(16px,calc(50vw - 480px))}.ban{margin-inline:max(12px,calc(50vw - 484px))}#tabs{grid-column:1/-1;max-width:420px;width:100%}
+ dialog{margin:auto;border-radius:20px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+ <main style="min-height:0">
+  <section class="view on" id="scan" aria-label="Escáner">
+   <div id="stage">
+    <video id="vid" playsinline webkit-playsinline muted preload="auto"></video>
+    <canvas id="shot" hidden></canvas>
+    <canvas id="ov"></canvas>
+    <div id="start">
+     <div class="fan" aria-hidden="true"><i class="back"></i><i class="back"></i><i class="back"></i><i></i></div>
+     <h1 id="stTitle">Voltea cartas y mira cuánto valen</h1>
+     <p id="stText">Pasa cartas por delante o enseña varias a la vez sobre la mesa. Cada una se reconoce, muestra su precio y se guarda sola.</p>
+     <button class="btn main" id="go">Abrir la cámara</button>
+     <input type="file" id="file" accept="video/*,.mp4,.m4v,.mov,.webm,.mkv,.avi,.3gp,.mpg,.mpeg,.ts,.wmv,.flv" tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+    </div>
+    <div id="top">
+     <div id="sum" aria-live="polite"><b class="num" id="sesT">0,00 €</b><span id="sesN">0 cartas</span></div>
+     <button class="ico" id="torch" aria-label="Linterna" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg></button>
+     <button class="ico" id="find" aria-label="Buscar carta a mano"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
+     <button class="ico" id="cfg" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+    </div>
+    <div id="hint" role="status" hidden></div>
+    <div id="prog" hidden><i></i></div>
+   </div>
+   <div id="now">
+    <div id="cur">
+     <button class="flip" id="flip" aria-label="Abrir la ficha de la carta"><div><img id="curI" alt="" hidden><span class="back"></span></div></button>
+     <div><h2 id="curN">Aún no hay ninguna carta</h2><button class="ed" id="curE" disabled>El precio aparecerá aquí</button></div>
+     <div><div id="price" class="num"></div><div id="acts" hidden><button id="foil" aria-pressed="false">Foil</button><button id="plus" aria-label="Sumar otra copia">+1</button></div></div>
+    </div>
+    <div id="vctl" hidden><button class="btn" id="pause">Pausar</button><button class="btn" id="other">Otro vídeo</button></div>
+    <div id="strip" aria-label="Últimas cartas"></div>
+   </div>
+  </section>
+
+  <section class="view" id="col" aria-label="Colección">
+   <header>
+    <div><div id="tot" class="num">0,00 €</div><div class="top"><p id="meta"></p><button class="btn" id="sell" hidden>Vender</button></div></div>
+    <div class="tools">
+     <input type="search" id="q" placeholder="Buscar" aria-label="Buscar en tu colección">
+     <select id="sort" aria-label="Ordenar"><option value="new">Recientes</option><option value="val">Más valor</option><option value="chg">Más suben</option><option value="az">Nombre</option></select>
+     <button class="ico" id="more" aria-label="Exportar y actualizar"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4"/></svg></button>
+    </div>
+    <div class="seg" id="tabs"><button data-t="cards" aria-pressed="true">Cartas</button><button data-t="scans" id="tabS" aria-pressed="false">Escaneos</button></div>
+   </header>
+   <div id="list"></div>
+  </section>
+ </main>
+ <nav role="tablist">
+  <button role="tab" data-v="cam" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9" y="8" width="6" height="8" rx="1"/></svg>Cámara</button>
+  <button role="tab" data-v="file" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>Vídeo</button>
+  <button role="tab" data-v="col" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="11" height="14" rx="2"/><path d="M9 4l9 1.500a2 2 0 0 1 1.600 2.300L18 18"/></svg>Colección</button>
+ </nav>
+</div>
+<dialog id="dlg"><div class="sh" id="sheet"></div></dialog>
+<input type="file" id="restore" accept="application/json,.json" hidden>
+<div id="toast" role="status"><span></span><button hidden>Deshacer</button></div>
+
+<script>
+/* ───────── Motor: detectar la carta, enderezarla y casar su nombre ───────── */
+const Engine = (() => {
+  const RATIO = 88 / 63;
+
+  // Busca todas las cartas de la imagen por sus bordes rectos: líneas (Hough) -> esquinas en L -> cuadriláteros con forma de carta.
+  // Aguanta dedos tapando parte del borde, cartas montadas unas sobre otras y perspectiva moderada.
+  const T = 180, C = [], S = []; for (let t = 0; t < T; t++) { C.push(Math.cos(t * Math.PI / T)); S.push(Math.sin(t * Math.PI / T)); }
+  const adiff = (a, b) => { const d = Math.abs(a - b); return Math.min(d, T - d); };
+  const LIFT = Float32Array.from({ length: 256 }, (_, v) => 255 * (v / 255) ** .6);                      // aclara las sombras: borde negro sobre fondo oscuro
+  function detect(g1, w, h, max = 12) {
+    const g0 = new Float32Array(g1.length); for (let i = 0; i < g0.length; i++) g0[i] = LIFT[g1[i]];
+    const n = w * h, g = new Float32Array(n), dir = new Uint8Array(n).fill(255), faint = new Uint8Array(n).fill(255), hist = new Int32Array(1025), gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; g[i] = (g0[i] * 4 + (g0[i - 1] + g0[i + 1] + g0[i - w] + g0[i + w]) * 2 + g0[i - w - 1] + g0[i - w + 1] + g0[i + w - 1] + g0[i + w + 1]) / 16; }
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x, a = g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1], b = g[i + w - 1] + 2 * g[i + w] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - w] - g[i - w + 1], m = Math.sqrt(a * a + b * b);
+      gx[i] = a; gy[i] = b; mag[i] = m; hist[Math.min(1024, m | 0)]++;
+    }
+    let acc = 0, th = 1024; const want = n * .22; while (th > 0 && acc < want) acc += hist[th--]; th = Math.min(80, Math.max(20, th));
+    const D = Math.ceil(Math.sqrt(w * w + h * h)), R = 2 * D + 1, H = new Uint16Array(T * R);
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x, m = mag[i]; if (m < 10) continue; const ax = Math.abs(gx[i]), ay = Math.abs(gy[i]), o = ax > ay * 2.4 ? 1 : ay > ax * 2.4 ? w : (gx[i] * gy[i] > 0 ? w + 1 : w - 1);
+      if (m < mag[i - o] || m <= mag[i + o]) continue;
+      let t = Math.round(Math.atan2(gy[i], gx[i]) * T / Math.PI); t = ((t % T) + T) % T; faint[i] = t; if (m < th) continue; dir[i] = t; for (let k = -4; k <= 4; k++) { const q = (t + k + T) % T; H[q * R + Math.round(x * C[q] + y * S[q]) + D]++; }
+    }
+    // Líneas fuertes, separadas en verticales y horizontales
+    const min = Math.min(w, h) * .085, pk = []; for (let t = 0; t < T; t++) for (let r = 0; r < R; r++) { const v = H[t * R + r]; if (v > min) pk.push([v, t, r - D]); } pk.sort((a, b) => b[0] - a[0]);
+    const V = [], Z = [];
+    for (const [v, t, r] of pk) {
+      const vert = t < 45 || t >= 135, L = vert ? V : Z; if (L.length >= 60) { if (V.length >= 60 && Z.length >= 60) break; continue; }
+      let dup = false; for (const l of L) { let dt = Math.abs(l.t - t), rr = r; if (dt > T / 2) { dt = T - dt; rr = -r; }
+        const cx = w / 2, cy = h / 2; if (dt <= 5 && Math.abs((l.r - l.c * cx - l.s * cy) - (dt === Math.abs(l.t - t) ? 1 : -1) * (r - C[t] * cx - S[t] * cy)) <= 2 && dt <= 2 || dt <= 3 && Math.abs(l.r - rr) <= 2.2) { dup = true; break; } }
+      if (!dup) L.push({ t, r, c: C[t], s: S[t] });
+    }
+    // Apoyo acumulado a lo largo de cada línea: comprobar un lado cuesta dos lecturas
+    for (const l of V.concat(Z)) {
+      const N = 2 * D + 1, P = l.p = new Uint16Array(N + 1), vert = Math.abs(l.c) > Math.abs(l.s);
+      for (let k = 0; k < N; k++) {
+        const u = k - D, x = l.r * l.c - u * l.s, y = l.r * l.s + u * l.c; let hit = 0;
+        if (x > 1 && y > 1 && x < w - 2 && y < h - 2) { const xi = Math.round(x), yi = Math.round(y); for (let o = -1; o <= 1 && !hit; o++) { const e = dir[vert ? yi * w + xi + o : (yi + o) * w + xi]; if (e !== 255 && adiff(e, l.t) <= 9) hit = 1; } }
+        P[k + 1] = P[k] + hit;
+      }
+    }
+    const at = (l, p) => Math.round(-p[0] * l.s + p[1] * l.c) + D;
+    const sup = (l, p, q, cut = .06) => { let a = at(l, p), b = at(l, q); if (a > b) [a, b] = [b, a]; const m = (b - a) * cut; a = Math.max(0, Math.round(a + m)); b = Math.min(2 * D, Math.round(b - m)); return b > a ? (l.p[b + 1] - l.p[a]) / (b - a + 1) : 0; };
+    const X = (a, b) => { const d = a.c * b.s - a.s * b.c; return [(a.r * b.s - b.r * a.s) / d, (a.c * b.r - b.c * a.r) / d]; };
+    // Esquinas en L: a qué lados salen los bordes desde cada cruce
+    const len = Math.max(12, Math.min(w, h) * .07), nz = Z.length, nv = V.length, cr = new Array(nz * nv), kind = new Uint8Array(nz * nv);
+    for (let i = 0; i < nz; i++) for (let j = 0; j < nv; j++) {
+      const d = adiff(Z[i].t, V[j].t); if (Math.abs(d - T / 2) > 14) continue; const p = X(Z[i], V[j]); if (p[0] < -w * .05 || p[1] < -h * .05 || p[0] > w * 1.05 || p[1] > h * 1.05) continue; cr[i * nv + j] = p;
+      const arm = (l, dx, dy) => { const q0 = [p[0] + dx * len * .22, p[1] + dy * len * .22], q = [p[0] + dx * len, p[1] + dy * len]; return sup(l, q0, q, 0) > .45; };
+      const zx = Z[i].s > 0 ? Z[i].s : -Z[i].s, zy = Z[i].s > 0 ? -Z[i].c : Z[i].c, vx = V[j].c > 0 ? -V[j].s : V[j].s, vy = V[j].c > 0 ? V[j].c : -V[j].c;
+      kind[i * nv + j] = (arm(Z[i], zx, zy) ? 1 : 0) | (arm(Z[i], -zx, -zy) ? 2 : 0) | (arm(V[j], vx, vy) ? 4 : 0) | (arm(V[j], -vx, -vy) ? 8 : 0);   // 1 derecha, 2 izquierda, 4 abajo, 8 arriba
+    }
+    const isTL = k => (k & 5) === 5, isTR = k => (k & 6) === 6, isBL = k => (k & 9) === 9, isBR = k => (k & 10) === 10, dist = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
+    const minSide = Math.min(w, h) * .11, cand = [];
+    for (let i = 0; i < nz; i++) for (let j = 0; j < nv; j++) {
+      const a = cr[i * nv + j]; if (!a) continue; const tl = isTL(kind[i * nv + j]);
+      for (let j2 = 0; j2 < nv; j2++) {
+        const b = cr[i * nv + j2]; if (!b || b[0] - a[0] < minSide) continue; const tr = isTR(kind[i * nv + j2]); if (!tl && !tr) continue; const wt = dist(a, b);
+        for (let i2 = 0; i2 < nz; i2++) {
+          const d = cr[i2 * nv + j]; if (!d || d[1] - a[1] < minSide) continue; const c = cr[i2 * nv + j2]; if (!c || c[1] - b[1] < minSide || c[0] - d[0] < minSide) continue;
+          const good = tl + tr + isBL(kind[i2 * nv + j]) + isBR(kind[i2 * nv + j2]); if (good < 3) continue;
+          const wb = dist(d, c), hl = dist(a, d), hr = dist(b, c), W = (wt + wb) / 2, Hh = (hl + hr) / 2, k = Hh / W, up = k > 1; if ((up ? k : 1 / k) < 1.14 || (up ? k : 1 / k) > (up ? 1.68 : 1.9)) continue;
+          if (Math.max(wt, wb) / Math.min(wt, wb) > 1.45 || Math.max(hl, hr) / Math.min(hl, hr) > 1.45) continue;
+          const s = [sup(Z[i], a, b), sup(V[j2], b, c), sup(Z[i2], d, c), sup(V[j], a, d)].sort((x, y) => x - y); if (s[0] < .25 || s[1] < .5) continue; const mean = (s[0] + s[1] + s[2] + s[3]) / 4; if (mean < .62) continue;
+          const area = W * Hh; cand.push({ q: [a, b, c, d], mean, area, up, score: mean + .2 * Math.log(area / n) + .05 * good - .35 * Math.abs((up ? k : 1 / k) - RATIO), cx: (a[0] + b[0] + c[0] + d[0]) / 4, cy: (a[1] + b[1] + c[1] + d[1]) / 4 });
+        }
+      }
+    }
+    cand.sort((x, y) => y.score - x.score); if (cand.length > 4000) cand.length = 4000;
+    const box = c => { const x = c.q.map(p => p[0]), y = c.q.map(p => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+    const over = (p, q) => { const a = p.b, b = q.b, i = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])); return i / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])); };
+    for (const c of cand) c.b = box(c);
+    const near = (o, c) => Math.abs(o.cx - c.cx) + Math.abs(o.cy - c.cy) < 5 && Math.abs(Math.sqrt(o.area) - Math.sqrt(c.area)) < 6, solid = []; for (const c of [...cand].sort((x, y) => y.mean - x.mean)) { if (solid.length >= 220 || c.mean < .72) break; if (!solid.some(o => near(o, c))) solid.push(c); }
+    const top = []; for (const c of cand) { if (top.length >= 160) break; if (top.some(o => near(o, c))) continue; top.push(c); }
+    // Un bloque de 2x2 o 3x3 cartas también tiene forma de carta: si dentro caben varias cartas enteras, se descarta el bloque
+    const out = []; for (const c of top) {
+      if (out.length >= max) break; if (out.some(o => over(o, c) > .22)) continue;
+      const ins = solid.filter(o => o !== c && o.up === c.up && o.area < c.area * .4 && o.area > c.area * .06 && o.b[0] > c.b[0] - 6 && o.b[1] > c.b[1] - 6 && o.b[2] < c.b[2] + 6 && o.b[3] < c.b[3] + 6), sep = []; for (const o of ins) if (!sep.some(q => over(q, o) > .15)) sep.push(o);
+      if (sep.length >= 2) continue;
+      const [a, b, e, d] = c.q, mid = c.up ? V : Z, [p0, p1, q0, q1] = c.up ? [a, b, d, e] : [a, d, b, e];                    // una carta no tiene bordes que la crucen entera de punta a punta: eso es la separación entre dos
+      if (mid.some(l => { const cut = (p, q) => { const x = l.c * p[0] + l.s * p[1] - l.r, y = l.c * q[0] + l.s * q[1] - l.r; return x * y < 0 ? x / (x - y) : -1; }, u = cut(p0, p1), v = cut(q0, q1); if (u < .22 || u > .78 || v < .22 || v > .78) return false; return sup(l, [p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u], [q0[0] + (q1[0] - q0[0]) * v, q0[1] + (q1[1] - q0[1]) * v]) > .6; })) continue;
+      out.push(c);
+    }
+    // Con poco contraste solo se ve un recuadro interior (dibujo, texto o marco): se deduce la carta entera y se comprueba con bordes débiles
+    const res = [], ratio = q => (dist(q[0], q[3]) + dist(q[1], q[2])) / (dist(q[0], q[1]) + dist(q[3], q[2])); for (const c of out) {
+      const k0 = ratio(c.q), f = homography(c.q), alts = [], raw = [];
+      for (const [u0, v0, u1, v1] of PARTS) {
+        const want = RATIO * (v1 - v0) / (u1 - u0); if (Math.abs(Math.log(k0 / want)) > .13) continue; const U = u => (u - u0) / (u1 - u0), Vv = v => (v - v0) / (v1 - v0), q = [f(U(0), Vv(0)), f(U(1), Vv(0)), f(U(1), Vv(1)), f(U(0), Vv(1))];
+        if (q.some(p => p[0] < -w * .06 || p[1] < -h * .06 || p[0] > w * 1.06 || p[1] > h * 1.06)) continue; if (!c.up) raw.push({ q, v: -Math.abs(Math.log(k0 / want)) }); const e = refine(q, faint, w, h, .03), o = e.s.slice().sort((a, b) => a - b), mean = (o[0] + o[1] + o[2] + o[3]) / 4;
+        if (o[0] > .25 && o[1] > .4 && mean > .5 && Math.abs(Math.log(ratio(e.q) / RATIO)) < .16) alts.push({ q: e.q, mean, v: mean - Math.abs(Math.log(ratio(e.q) / RATIO)) });
+      }
+      alts.sort((a, b) => b.v - a.v); let q = refine(c.q, dir, w, h, .05).q, mean = c.mean, keep = [];
+      if (!c.up) { if (alts[0]) { q = alts.shift().q; mean = .73; } else { raw.sort((a, b) => b.v - a.v); if (raw[0]) { q = raw[0].q; mean = .6; alts.push(...raw.slice(1)); } else if (c.mean < .85) continue; } }
+      for (const a of alts) if (keep.length < 2 && ![q, ...keep].some(o => Math.max(...o.map((p, i) => dist(p, a.q[i]))) < dist(q[0], q[3]) * .025)) keep.push(a.q);
+      const o = { q: turn(q), alts: keep, mean, up: c.up }; o.b = box(o); if (!res.some(x => over(x, o) > .25)) res.push(o);
+    }
+    return res;
+  }
+  // Partes de una carta que forman un rectángulo por sí solas: [izquierda, arriba, derecha, abajo] en proporción
+  const PARTS = [[.045, .034, .955, .966], [.045, .034, .955, .93], [.055, .11, .945, .93], [.055, .11, .945, .966], [.06, .11, .94, .56], [.045, .034, .955, .56], [.055, .565, .945, .93], [.055, .565, .945, .966], [.055, .62, .945, .93]];
+  const turn = ([a, b, c, d]) => Math.hypot(a[0] - b[0], a[1] - b[1]) > Math.hypot(b[0] - c[0], b[1] - c[1]) ? [d, a, b, c] : [a, b, c, d];   // tumbada
+  // Ajuste fino: cada lado se mueve unos píxeles hasta el borde exterior mejor apoyado (el marco interior de la carta engaña)
+  function refine(q0, dir, w, h, reach) {
+    const cen = [0, 1].map(i => q0.reduce((z, p) => z + p[i], 0) / 4), big = Math.max(Math.hypot(q0[1][0] - q0[2][0], q0[1][1] - q0[2][1]), Math.hypot(q0[1][0] - q0[0][0], q0[1][1] - q0[0][1])), out = Math.max(3, Math.round(big * reach)), sides = [];
+    const fine = q0.map((p, i) => {
+      const q = q0[(i + 1) % 4], len = Math.hypot(q[0] - p[0], q[1] - p[1]); let nx = (q[1] - p[1]) / len, ny = (p[0] - q[0]) / len, top = null; if (nx * (p[0] - cen[0]) + ny * (p[1] - cen[1]) < 0) { nx = -nx; ny = -ny; }
+      for (let o1 = -Math.min(out, reach < .04 ? out : 3); o1 <= out; o1++) for (let o2 = Math.max(-out, o1 - 5); o2 <= Math.min(out, o1 + 5); o2++) {
+        const x1 = p[0] + nx * o1, y1 = p[1] + ny * o1, dx = q[0] + nx * o2 - x1, dy = q[1] + ny * o2 - y1; let t = Math.round(Math.atan2(dx, -dy) * T / Math.PI), v = 0; t = ((t % T) + T) % T;
+        for (let k = 0; k < 26; k++) { const f = .06 + .88 * k / 25, x = x1 + dx * f, y = y1 + dy * f; let g = 0; for (let o = -1; o <= 1 && g < 1; o++) { const xx = Math.round(x + nx * o), yy = Math.round(y + ny * o); if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const e = dir[yy * w + xx]; if (e !== 255 && adiff(e, t) <= 10) g = Math.max(g, o ? .6 : 1); } v += g; }
+        v /= 26; const z = v + (reach < .04 ? .04 : .16) / out * (o1 + o2) / 2; if (!top || z > top.z) top = { z, v, l: [[x1, y1], [x1 + dx, y1 + dy]] };
+      }
+      sides.push(top.v); return top.l;
+    });
+    const meet = ([p, q], [u, v]) => { const a1 = q[1] - p[1], b1 = p[0] - q[0], c1 = a1 * p[0] + b1 * p[1], a2 = v[1] - u[1], b2 = u[0] - v[0], c2 = a2 * u[0] + b2 * u[1], z = a1 * b2 - a2 * b1; return [(c1 * b2 - c2 * b1) / z, (a1 * c2 - a2 * c1) / z]; };
+    return { q: fine.map((l, i) => meet(fine[(i + 3) % 4], l)), s: sides };                                 // primero el borde superior, en sentido horario
+  }
+
+  const rot180 = q => [q[2], q[3], q[0], q[1]];
+  const grow = q => { const f = homography(q); return [f(-.05, -.038), f(1.05, -.038), f(1.05, 1.038), f(-.05, 1.038)]; };   // del marco interior al borde real de la carta
+
+  function homography([a, b, c, d]) {                          // cuadrado unidad -> cuadrilátero
+    const dx1 = b[0] - c[0], dx2 = d[0] - c[0], sx = a[0] - b[0] + c[0] - d[0];
+    const dy1 = b[1] - c[1], dy2 = d[1] - c[1], sy = a[1] - b[1] + c[1] - d[1], den = dx1 * dy2 - dx2 * dy1;
+    const g = (sx * dy2 - dx2 * sy) / den, h = (dx1 * sy - sx * dy1) / den;
+    const A = b[0] - a[0] + g * b[0], B = d[0] - a[0] + h * d[0], E = b[1] - a[1] + g * b[1], F = d[1] - a[1] + h * d[1];
+    return (u, v) => { const z = g * u + h * v + 1; return [(A * u + B * v + a[0]) / z, (E * u + F * v + a[1]) / z]; };
+  }
+
+  // Recorta una zona de la carta (en proporciones 0..1) ya enderezada, en RGB.
+  function crop(ctx, quad, [u0, v0, u1, v1], W, H) {
+    const f = homography(quad), cs = [f(u0, v0), f(u1, v0), f(u1, v1), f(u0, v1)], cw = ctx.canvas.width, ch = ctx.canvas.height;
+    const x0 = Math.max(0, Math.floor(Math.min(...cs.map(p => p[0]))) - 2), y0 = Math.max(0, Math.floor(Math.min(...cs.map(p => p[1]))) - 2);
+    const x1 = Math.min(cw, Math.ceil(Math.max(...cs.map(p => p[0]))) + 2), y1 = Math.min(ch, Math.ceil(Math.max(...cs.map(p => p[1]))) + 2);
+    const out = new Float32Array(W * H * 3); if (x1 - x0 < 4 || y1 - y0 < 4) return out;
+    const sw = x1 - x0, sh = y1 - y0, D = ctx.getImageData(x0, y0, sw, sh).data;
+    const ss = Math.max(1, Math.min(4, Math.round(Math.hypot(cs[1][0] - cs[0][0], cs[1][1] - cs[0][1]) / W)));
+    for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 3) for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) {
+      const p = f(u0 + (u1 - u0) * (x + (i + .5) / ss) / W, v0 + (v1 - v0) * (y + (j + .5) / ss) / H);
+      const px = Math.min(sw - 1.001, Math.max(0, p[0] - x0 - .5)), py = Math.min(sh - 1.001, Math.max(0, p[1] - y0 - .5));
+      const ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy, k = (iy * sw + ix) * 4, r = sw * 4;
+      for (let c = 0; c < 3; c++) out[o + c] += ((D[k + c] * (1 - fx) + D[k + 4 + c] * fx) * (1 - fy) + (D[k + r + c] * (1 - fx) + D[k + r + 4 + c] * fx) * fy) / (ss * ss);
+    }
+    return out;
+  }
+
+  // Deja solo la tinta: 'dark' = letras oscuras, 'light' = letras claras (marcos antiguos y sin borde), 'auto' = línea inferior.
+  function textCanvas(rgb, W, H, ink) {
+    const g = new Float32Array(W * H), srt = [], mid = ink !== 'auto';
+    for (let i = 0; i < g.length; i++) {
+      g[i] = rgb[i * 3] * .3 + rgb[i * 3 + 1] * .59 + rgb[i * 3 + 2] * .11;
+      const x = i % W, y = i / W | 0; if (i % 5 === 0 && (!mid || (x > W * .05 && x < W * .6 && y > H * .25 && y < H * .75))) srt.push(g[i]);
+    }
+    srt.sort((a, b) => a - b); const at = f => srt[Math.min(srt.length - 1, srt.length * f | 0)];
+    const lo = at(.02), hi = at(.985), light = ink === 'light' || ink === 'auto' && at(.5) < (lo + hi) / 2;
+    const base = mid ? at(light ? .6 : .55) : light ? lo : hi, k = 255 / Math.max(18, light ? hi - base : base - lo);
+    const pad = 14, c = document.createElement('canvas'); c.width = W + pad * 2; c.height = H + pad * 2;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    const im = x.createImageData(W, H);
+    for (let i = 0; i < g.length; i++) { const v = 255 - Math.max(0, Math.min(255, (light ? g[i] - base : base - g[i]) * k)); im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
+    x.putImageData(im, pad, pad); return c;
+  }
+
+  const norm = a => {                                          // media 0 y varianza 1 por canal
+    const out = new Float32Array(a.length), n = a.length / 3;
+    for (let c = 0; c < 3; c++) { let m = 0, s = 0; for (let i = c; i < a.length; i += 3) m += a[i]; m /= n; for (let i = c; i < a.length; i += 3) s += (a[i] - m) ** 2; s = Math.sqrt(s / n) || 1; for (let i = c; i < a.length; i += 3) out[i] = (a[i] - m) / s; }
+    return out;
+  };
+  const corr = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s / a.length; };
+
+  const flat = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/æ/g, 'ae').replace(/[^a-z0-9]/g, '');
+  const tri = s => { const o = []; s = '^' + s + '$'; for (let i = 0; i < s.length - 2; i++) o.push(s.substr(i, 3)); return o; };
+
+  // Catálogo local de nombres: tolera letras mal leídas y basura a los lados (símbolos de maná).
+  class Names {
+    constructor(list) {
+      this.full = []; this.key = []; this.idx = new Map();
+      for (const n of list) for (const face of n.includes(' // ') ? n.split(' // ') : [n]) {
+        const k = flat(face); if (!k) continue; const id = this.full.push(n) - 1; this.key.push(k);
+        for (const t of new Set(tri(k))) { const a = this.idx.get(t); a ? a.push(id) : this.idx.set(t, [id]); }
+      }
+    }
+    match(raw) {
+      const s = flat(raw); if (s.length < 3) return null;
+      const hit = new Map(); for (const t of new Set(tri(s))) for (const id of this.idx.get(t) || []) hit.set(id, (hit.get(id) || 0) + 1);
+      const c = [...hit].map(([id, n]) => [id, n / (this.key[id].length + 2) + n * .02]).sort((a, b) => b[1] - a[1]).slice(0, 60);
+      let best = null, second = 0;
+      for (const [id] of c) {
+        const k = this.key[id], sim = 1 - this.cost(k, s) / k.length;
+        if (!best || sim > best.sim) { if (best && this.full[best.id] !== this.full[id]) second = best.sim; best = { id, sim }; }
+        else if (sim > second && this.full[id] !== this.full[best.id]) second = sim;
+      }
+      return best && best.sim > .5 ? { name: this.full[best.id], key: this.key[best.id], sim: best.sim, gap: best.sim - second } : null;
+    }
+    cost(k, s) {                                               // edición con extremos baratos
+      const G = .28, m = s.length; let p = new Float32Array(m + 1), q = new Float32Array(m + 1);
+      for (let j = 0; j <= m; j++) p[j] = j * G;
+      for (let i = 1; i <= k.length; i++) {
+        q[0] = i;
+        for (let j = 1; j <= m; j++) { const a = k[i - 1], b = s[j - 1]; q[j] = Math.min(p[j - 1] + (a === b ? 0 : 'il1|tj'.includes(a) && 'il1|tj'.includes(b) || 'o0'.includes(a) && 'o0'.includes(b) ? .4 : 1), p[j] + 1, q[j - 1] + 1); }
+        [p, q] = [q, p];
+      }
+      let r = 1e9; for (let j = 0; j <= m; j++) r = Math.min(r, p[j] + (m - j) * G); return r;
+    }
+    suggest(s, n = 8) {
+      const f = flat(s); if (f.length < 2) return []; const a = [], b = [], seen = new Set();
+      for (let i = 0; i < this.key.length && a.length < 60; i++) { const p = this.key[i].indexOf(f); if (p < 0 || seen.has(this.full[i])) continue; seen.add(this.full[i]); (p ? b : a).push(this.full[i]); }
+      return a.sort((x, y) => x.length - y.length).concat(b).slice(0, n);
+    }
+  }
+  const sim = (name, raw) => { const k = flat(name); return k ? 1 - Names.prototype.cost(k, flat(raw)) / k.length : 0; };
+  return { detect, sim, grow, crop, textCanvas, norm, corr, rot180, Names, flat, RATIO };
+})();
+</script>
+<script>
+/* ───────── Datos: almacenamiento local y precios ───────── */
+const Store = (() => {
+  const ALL = ['kv', 'cards', 'prints', 'scans'], NAME = /[?&]prueba/.test(location.search) ? 'voltea-prueba' : 'voltea';   // la prueba automática no toca tu colección
+  let db; const mem = Object.fromEntries(ALL.map(s => [s, new Map()]));
+  const open = new Promise(res => {
+    try {
+      const r = indexedDB.open(NAME, 2); r.onupgradeneeded = () => ALL.forEach(s => r.result.objectStoreNames.contains(s) || r.result.createObjectStore(s));
+      r.onsuccess = () => { db = r.result; db.onversionchange = () => db.close(); res(); }; r.onerror = () => res();
+    } catch { res(); }
+  });
+  const run = async (s, mode, fn) => { await open; if (!db) return; return new Promise((ok, no) => { const r = fn(db.transaction(s, mode).objectStore(s)); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
+  return {
+    ok: async () => { await open; return !!db; },
+    async tx(ops) {                                            // carta y escaneo se graban juntos: o los dos, o ninguno
+      for (const [s, k, v] of ops) v === undefined ? mem[s].delete(k) : mem[s].set(k, v);
+      await open; if (!db) throw new Error('sin almacén');
+      return new Promise((ok, no) => {
+        const t = db.transaction([...new Set(ops.map(o => o[0]))], 'readwrite', { durability: 'strict' }); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error);
+        for (const [s, k, v] of ops) v === undefined ? t.objectStore(s).delete(k) : t.objectStore(s).put(v, k);
+      });
+    },
+    get: async (s, k) => { await open; return db ? run(s, 'readonly', o => o.get(k)) : mem[s].get(k); },
+    set: async (s, k, v) => { mem[s].set(k, v); return run(s, 'readwrite', o => o.put(v, k)); },
+    del: async (s, k) => { mem[s].delete(k); return run(s, 'readwrite', o => o.delete(k)); },
+    all: async s => { await open; return db ? run(s, 'readonly', o => o.getAll()) : [...mem[s].values()]; }
+  };
+})();
+
+const Api = (() => {
+  const B = 'https://api.scryfall.com'; let q = Promise.resolve(), last = 0, block = 0;
+  const call = (path, opt) => {                                // Scryfall permite 2 búsquedas por segundo
+    const job = q.then(async () => {
+      const wait = Math.max(last + 520, block) - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      last = Date.now();
+      const r = await fetch(B + path, { headers: { Accept: 'application/json', ...(opt?.body ? { 'Content-Type': 'application/json' } : {}) }, signal: AbortSignal.timeout?.(15000), ...opt });
+      if (r.status === 429) { block = Date.now() + 30000; throw new Error('limite'); }
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    });
+    q = job.catch(() => {}); return job;
+  };
+  const num = v => v == null ? null : +v;
+  const prices = p => ({ eur: num(p.eur), eurF: num(p.eur_foil), eurE: num(p.eur_etched), usd: num(p.usd), usdF: num(p.usd_foil), usdE: num(p.usd_etched) });
+  const slim = c => {
+    const im = c.image_uris ? [c.image_uris] : (c.card_faces || []).map(f => f.image_uris).filter(Boolean);
+    const fx = [c.border_color === 'borderless' && 'sin borde', c.full_art && 'arte completo', (c.frame_effects || []).includes('showcase') && 'showcase', (c.frame_effects || []).includes('extendedart') && 'arte extendido', c.frame === '1997' || c.frame === '1993' ? 'marco antiguo' : '', c.promo && 'promo'].filter(Boolean).join(', ');
+    return { id: c.id, name: c.name, set: c.set, sn: c.set_name, no: c.collector_number, rel: c.released_at, fx, fin: c.finishes || ['nonfoil'], im: im.map(i => i.small), big: (im[0] || {}).normal || '', p: prices(c.prices || {}), cm: c.purchase_uris?.cardmarket || '', tcg: c.purchase_uris?.tcgplayer || '', bc: c.border_color || '', fr: c.frame || '', ty: c.set_type || '' };
+  };
+  const live = new Map();
+  return {
+    async names() {
+      const c = await Store.get('kv', 'names'); if (c && Date.now() - c.t < 7 * 864e5) return c.d;
+      try { const d = (await call('/catalog/card-names')).data; Store.set('kv', 'names', { t: Date.now(), d }).catch(() => {}); return d; } catch (e) { if (c) return c.d; throw e; }
+    },
+    prints(name) {                                             // todas las ediciones, con el precio de hoy
+      if (live.has(name)) return live.get(name);
+      const job = (async () => {
+        const c = await Store.get('prints', name).catch(() => null); if (c && Date.now() - c.t < 12 * 36e5 && c.d[0]?.bc) return c.d;
+        try {
+          const u = '/cards/search?unique=prints&order=released&q=' + encodeURIComponent(`!"${name}" game:paper`);
+          const r = await call(u); let d = (r?.data || []).map(slim);
+          if (r?.has_more) { const r2 = await call(u + '&page=2'); d = d.concat((r2?.data || []).map(slim)); }
+          Store.set('prints', name, { t: Date.now(), d }).catch(() => {}); return d;
+        } catch (e) { if (c) return c.d; throw e; }
+      })();
+      live.set(name, job); job.catch(() => live.delete(name)); setTimeout(() => live.delete(name), 12 * 36e5); return job;
+    },
+    fuzzy: async t => {                                        // acepta la respuesta solo si se parece a lo leído
+      const c = await call('/cards/named?fuzzy=' + encodeURIComponent(t)); if (!c) return null;
+      return [c.printed_name, c.name, ...(c.card_faces || []).flatMap(f => [f.printed_name, f.name])].some(n => n && Engine.sim(n, t) >= .72) ? c.name : null;
+    },
+    async refresh(ids) {
+      const out = new Map();
+      for (let i = 0; i < ids.length; i += 75) { const r = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) }) }); for (const c of r?.data || []) out.set(c.id, slim(c)); }
+      return out;
+    }
+  };
+})();
+</script>
+<script>
+/* ───────── App ───────── */
+{
+const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const link = u => /^https:\/\//.test(u) ? esc(u) : '#';
+const S = { cur: 'eur', alert: 5, sound: true, dup: true };
+let cards = new Map(), scans = new Map(), session = [], names = null, ocr = null, mode = 'cam', view = 'cam', shown = null;
+
+/* Dinero */
+const KEY = { nonfoil: '', foil: 'F', etched: 'E' };
+const val = (p, f = 'nonfoil', c = S.cur) => { const v = p?.[c + KEY[f]]; return v ?? (f === 'etched' ? p?.[c + 'F'] ?? null : null); };
+const money = v => v == null ? 'Sin precio' : v.toLocaleString('es-ES', { style: 'currency', currency: S.cur.toUpperCase(), currencyDisplay: 'narrowSymbol' });
+const best = pr => pr.fin.includes('nonfoil') ? 'nonfoil' : pr.fin[0];
+const price = e => val(e.pr.p, e.fin);
+const day = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function toast(t, undo, ms = 3200, act = 'Deshacer') {
+  const b = $('toast'), u = b.querySelector('button'); b.firstElementChild.textContent = t; u.hidden = !undo; u.textContent = act;
+  u.onclick = () => { b.classList.remove('on'); undo(); }; b.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => b.classList.remove('on'), undo ? 5000 : ms);
+}
+let hintT = ''; const hint = t => { if (t === hintT) return; hintT = t; $('hint').textContent = t; $('hint').hidden = !t; };
+
+/* Sonido */
+let ac; const unlock = () => { try { ac ||= new (window.AudioContext || webkitAudioContext)(); ac.resume(); } catch {} };
+addEventListener('pointerdown', unlock, { once: true });
+const beep = hi => { if (!S.sound) return; try { ac ||= new (window.AudioContext || webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); const f = hi ? [660, 880, 1320] : [740]; f.forEach((x, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .09; o.frequency.value = x; g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .16); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .17); }); } catch {} navigator.vibrate?.(hi ? [40, 40, 80] : 25); };
+
+/* Colección */
+// Regla: las unidades de una carta son siempre la suma de sus escaneos.
+const bus = 'BroadcastChannel' in window ? new BroadcastChannel('voltea' + location.search) : null;
+let unsaved = false;
+function commit(ks, ids) {
+  const ops = [...new Set(ks)].map(k => ['cards', k, cards.get(k)]).concat([...new Set(ids)].map(i => ['scans', i, scans.get(i)])); if (!ops.length) return Promise.resolve();
+  return Store.tx(ops).then(() => { unsaved = false; bus?.postMessage(1); }).catch(() => { unsaved = true; toast('No se pudo guardar en este navegador. Libera espacio y haz una copia ya.', null, 9000); });
+}
+async function reload() { const [c, x] = await Promise.all([Store.all('cards'), Store.all('scans')]); cards = new Map(c.map(e => [e.k, e])); scans = new Map(x.map(x => [x.id, x])); }
+if (bus) bus.onmessage = () => { clearTimeout(bus.t); bus.t = setTimeout(() => reload().then(paint).catch(() => {}), 150); };
+const save = e => { cards.set(e.k, e); return commit([e.k], []); };
+const keyOf = (id, fin) => id + ':' + fin;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const setScan = x => (scans.set(x.id, x), x);
+const scansOf = k => [...scans.values()].filter(x => x.k === k && x.st === 'ok').sort((a, b) => b.t - a.t);
+function bump(pr, fin, n, { sure = true, src = 'cam', t = Date.now() } = {}) {   // suma unidades en memoria; graba quien llama
+  const k = keyOf(pr.id, fin), e = cards.get(k);
+  cards.set(k, e ? { ...e, qty: e.qty + n, pr, t: Math.max(t, e.t), sure: e.sure && sure } : { k, pr, fin, qty: n, sure, src, t, paid: null, h: [[day(), pr.p.eur, pr.p.usd, pr.p.eurF, pr.p.usdF]] }); return cards.get(k);
+}
+const fall = (k, n) => { const e = cards.get(k); if (!e) return; e.qty <= n ? cards.delete(k) : cards.set(k, { ...e, qty: e.qty - n }); };
+function record(pr, { fin = best(pr), sure = true, src = 'cam', scan, n = 1 } = {}) {   // un escaneo resuelto -> unidad en la colección
+  const x = scan || { id: uid(), t: Date.now(), src, name: pr.name, n }, e = bump(pr, fin, x.n, { sure, src: x.src, t: x.t });
+  setScan({ id: x.id, t: x.t, src: x.src, name: pr.name, n: x.n, st: 'ok', k: e.k, eur: val(pr.p, fin, 'eur'), usd: val(pr.p, fin, 'usd') }); commit([e.k], [x.id]); return { e, id: x.id };
+}
+function adjust(k, d) {                                        // + y − a mano
+  const e = cards.get(k); if (!e) return; if (d > 0) return session.push(record(e.pr, { fin: e.fin, src: 'man', n: d, sure: e.sure }).id);
+  let left = -d; const ids = []; for (const x of scansOf(k)) { if (!left) break; const m = Math.min(left, x.n); left -= m; ids.push(x.id); m === x.n ? scans.delete(x.id) : setScan({ ...x, n: x.n - m }); }
+  fall(k, -d); commit([k], ids);
+}
+function move(e, pr, fin, n = e.qty, sure = true) {            // cambiar edición o acabado de n unidades
+  const k = keyOf(pr.id, fin); if (k === e.k) { save({ ...e, sure }); return cards.get(k); }
+  let left = n; const ids = [];
+  for (const x of scansOf(e.k)) { if (!left) break; const m = Math.min(left, x.n), v = { k, eur: val(pr.p, fin, 'eur'), usd: val(pr.p, fin, 'usd') }; left -= m; ids.push(x.id); if (m === x.n) setScan({ ...x, ...v }); else { setScan({ ...x, n: x.n - m }); const y = setScan({ ...x, ...v, id: uid(), n: m }); ids.push(y.id); if (session.includes(x.id)) session.push(y.id); } }
+  fall(e.k, n); const y = bump(pr, fin, n, { sure, src: e.src, t: e.t }); if (e.paid != null && y.paid == null) cards.set(k, { ...y, paid: e.paid });
+  if (shown === e.k) shown = k; commit([e.k, k], ids); return cards.get(k);
+}
+function removeCard(k) { const e = cards.get(k), xs = scansOf(k); cards.delete(k); xs.forEach(x => scans.delete(x.id)); commit([k], xs.map(x => x.id)); return () => { const now = cards.get(k); cards.set(k, now ? { ...now, qty: now.qty + e.qty } : e); xs.forEach(setScan); commit([k], xs.map(x => x.id)); paint(); }; }
+function reconcile() {                                         // al abrir: cuadra unidades y escaneos (colecciones antiguas, copias restauradas)
+  const sum = new Map(), ks = [], ids = [];
+  for (const x of scans.values()) if (x.st === 'ok') { if (cards.has(x.k)) sum.set(x.k, (sum.get(x.k) || 0) + x.n); else { setScan({ ...x, st: 'wait', k: null }); ids.push(x.id); } }
+  for (const e of cards.values()) { const d = e.qty - (sum.get(e.k) || 0); if (d > 0) ids.push(setScan({ id: uid(), t: e.t, src: e.src || 'man', name: e.pr.name, n: d, st: 'ok', k: e.k, eur: val(e.pr.p, e.fin, 'eur'), usd: val(e.pr.p, e.fin, 'usd') }).id); else if (d < 0) { cards.set(e.k, { ...e, qty: e.qty - d }); ks.push(e.k); } }
+  return commit(ks, ids);
+}
+const since = e => { const a = e.h?.[0], i = { eur: 1, usd: 2, eurF: 3, usdF: 4 }[S.cur + (e.fin === 'nonfoil' ? '' : 'F')], v = price(e); return a && a[i] != null && v != null ? v - a[i] : 0; };
+
+function paintSession() {
+  let t = 0, n = 0; const seen = new Map();
+  let w = 0, u = 0; for (const id of new Set(session)) { const s = scans.get(id); if (s?.st === 'wait') w += s.n; if (s?.st === 'unk') u += s.n; const e = s?.st === 'ok' && cards.get(s.k); if (!e) continue; n += s.n; t += (price(e) || 0) * s.n; seen.delete(s.k); seen.set(s.k, (seen.get(s.k) || 0) + s.n); }
+  $('sesT').textContent = money(t); $('sesN').textContent = (n === 1 ? '1 carta' : n + ' cartas') + (w ? ` · ${w} sin precio aún` : '') + (u ? ` · ${u} sin leer` : '');
+  $('strip').innerHTML = [...seen.keys()].reverse().slice(0, 40).map(k => { const e = cards.get(k); return `<button data-k="${esc(k)}" aria-label="${esc(e.pr.name)}"><img src="${link(e.pr.im[0] || '')}" alt="" loading="lazy"><span class="num">${price(e) == null ? '–' : esc(money(price(e)))}</span></button>`; }).join('');
+}
+function paintNow() {
+  const e = cards.get(shown); if (!e) { if (shown) { shown = null; $('acts').hidden = true; $('price').textContent = ''; $('curN').textContent = 'Carta quitada'; $('curE').textContent = 'Pasa la siguiente'; $('curE').className = 'ed'; $('flip').classList.remove('on'); } return; }
+  const v = price(e); $('curN').textContent = e.pr.name; $('price').textContent = money(v); $('price').style.fontSize = v == null ? '18px' : ''; $('price').className = 'num' + (v >= S.alert ? ' big' : '');
+  $('curE').disabled = false; $('curE').className = 'ed'; $('curE').textContent = e.sure ? `${e.pr.sn} · ${e.pr.set.toUpperCase()} ${e.pr.no}${e.qty > 1 ? ` · tienes ${e.qty}` : ''}` : `${e.pr.sn} · ${e.pr.set.toUpperCase()} ${e.pr.no} · probable`;
+  const im = $('curI'); if (im.src !== e.pr.im[0] && e.pr.im[0]) { $('flip').classList.remove('on'); im.onload = () => $('flip').classList.add('on'); im.src = e.pr.im[0]; im.hidden = false; }
+  $('acts').hidden = false; $('foil').setAttribute('aria-pressed', e.fin !== 'nonfoil'); $('foil').disabled = e.pr.fin.length < 2;
+}
+let tab = 'cards';
+const SRC = { cam: 'cámara', file: 'vídeo', man: 'a mano' }, when = t => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const since1 = () => [...scans.values()].filter(x => x.st === 'ok' && x.t > (S.bak || 0)).reduce((a, x) => a + x.n, 0);
+function paintCol() {
+  const f = Engine.flat($('q').value), by = $('sort').value; let all = [...cards.values()], tot = 0, n = 0, ch = 0;
+  for (const e of all) { tot += (price(e) || 0) * e.qty; n += e.qty; ch += since(e) * e.qty; }
+  const kinds = all.length, odd = [...scans.values()].filter(x => x.st !== 'ok'), wait = odd.filter(x => x.st === 'wait').length, dup = odd.filter(x => x.st === 'dup').length, unkn = odd.filter(x => x.st === 'unk').length, fresh = since1();
+  $('tot').textContent = money(tot); $('sell').hidden = !cards.size;
+  $('meta').textContent = !n ? (wait ? `${wait} ${wait === 1 ? 'escaneo guardado espera' : 'escaneos guardados esperan'} su precio` : 'Tu colección está vacía') : `${n} ${n === 1 ? 'unidad' : 'unidades'} de ${kinds} ${kinds === 1 ? 'carta' : 'cartas'}${Math.abs(ch) >= .01 ? ` · ${ch > 0 ? 'sube' : 'baja'} ${money(Math.abs(ch))}` : ''}`;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tab)); $('tabS').textContent = odd.length ? `Escaneos (${odd.length} por ver)` : 'Escaneos'; $('sort').hidden = tab !== 'cards';
+  let h = '';
+  if (unsaved) h += `<div class="ban"><span>Hay cambios que este navegador no ha podido guardar.</span><button class="btn main" data-do="bak">Guardar copia</button></div>`;
+  else if (fresh >= 40) h += `<div class="ban"><span>${fresh} unidades desde tu última copia de seguridad.</span><button class="btn" data-do="bak">Guardar copia</button></div>`;
+  if (tab === 'cards') {
+    if (wait || dup || unkn) h += `<div class="ban"><span>${[wait && `${wait} ${wait === 1 ? 'escaneo espera' : 'escaneos esperan'} su precio`, dup && `${dup} ${dup === 1 ? 'posible copia repetida' : 'posibles copias repetidas'}`, unkn && `${unkn} sin identificar`].filter(Boolean).join(', ')}.</span><button class="btn" data-t="scans">Revisar</button></div>`;
+    if (f) all = all.filter(e => Engine.flat(e.pr.name + e.pr.sn + e.pr.set).includes(f));
+    all.sort({ new: (a, b) => b.t - a.t, val: (a, b) => (price(b) || 0) - (price(a) || 0), chg: (a, b) => since(b) - since(a), az: (a, b) => a.pr.name.localeCompare(b.pr.name) }[by]);
+    h += all.length ? all.map(e => { const d = since(e), v = price(e); return `<button class="row" data-k="${esc(e.k)}"><img src="${link(e.pr.im[0] || '')}" alt="" loading="lazy"><span><b>${esc(e.pr.name)}</b><small>${esc(e.pr.set.toUpperCase())} ${esc(e.pr.no)}${e.fin !== 'nonfoil' ? ' · ' + e.fin : ''}${e.sure ? '' : ' · probable'}</small><small class="u">${e.qty} ${e.qty === 1 ? 'unidad' : 'unidades'}</small></span><span class="p"><span class="num">${esc(v == null ? '–' : money(v * e.qty))}</span>${e.qty > 1 && v != null ? `<br><small>${esc(money(v))} c/u</small>` : ''}${Math.abs(d) >= .01 ? `<br><small class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : '−'}${esc(money(Math.abs(d)))}</small>` : ''}</span></button>`; }).join('')
+      : `<div class="empty"><p>${n ? 'Ninguna carta coincide con la búsqueda.' : 'Las cartas que escanees se guardan aquí con su precio y sus unidades.'}</p>${n ? '' : '<button class="btn main" data-go="cam">Escanear cartas</button>'}</div>`;
+  } else {
+    let xs = [...scans.values()].sort((a, b) => (a.st === 'ok') - (b.st === 'ok') || b.t - a.t); if (f) xs = xs.filter(x => Engine.flat(x.name || '').includes(f)); const more = xs.length - 600; xs = xs.slice(0, 600);
+    h += xs.map(x => { const e = cards.get(x.k), v = x[S.cur], at = `${when(x.t)} · ${SRC[x.src] || ''}`;
+      if (x.st === 'ok') return `<button class="row" data-k="${esc(x.k)}"><img src="${link(e?.pr.im[0] || '')}" alt="" loading="lazy"><span><b>${esc(x.name)}</b><small>${esc(at)}</small><small>${esc(e ? `${e.pr.set.toUpperCase()} ${e.pr.no}` : '')}</small></span><span class="p"><span class="num">+${x.n}</span><br><small>${esc(v == null ? '–' : money(v))}</small></span></button>`;
+      const say = { unk: 'No pude leer el nombre', wait: 'Guardada. Buscando su precio en cuanto haya conexión', dup: `Puede que pasaras ${x.n} ${x.n === 1 ? 'copia' : 'copias'} más`, none: 'No la encuentro en papel: no suma unidades' }[x.st];
+      return `<div class="row odd">${x.st === 'unk' && /^data:image\/jpeg;base64,[\w+/=]+$/.test(x.img) ? `<img src="${x.img}" alt="Foto de la carta">` : '<span class="q">?</span>'}<span><b>${esc(x.name || 'Carta sin identificar')}</b><small>${esc(at)}</small><small class="wn">${esc(say)}</small></span><span class="p2">${x.st === 'dup' ? `<button class="btn main" data-yes="${esc(x.id)}">Sumar ${x.n}</button>` : x.st === 'unk' || x.st === 'none' ? `<button class="btn main" data-name="${esc(x.id)}">Poner nombre</button>` : ''}<button class="btn" data-no="${esc(x.id)}">Quitar</button></span></div>`; }).join('') + (more > 0 ? `<p class="empty">Y ${more} más. Expórtalos desde el menú para verlos todos.</p>` : '') || '<div class="empty"><p>Aquí verás cada carta que escanees, con fecha y precio de ese momento.</p></div>';
+  }
+  $('list').innerHTML = h;
+}
+const paint = () => { paintSession(); paintNow(); if (view === 'col') paintCol(); };
+
+/* Precios de la colección al día */
+async function refresh(force) {
+  const due = [...cards.values()].filter(e => force || Date.now() - (e.pt || e.t) > 12 * 36e5); if (!due.length) return;
+  try {
+    const got = await Api.refresh([...new Set(due.map(e => e.pr.id))]), d = day();
+    for (const { k } of due) { const e = cards.get(k), pr = e && got.get(e.pr.id); if (!pr) continue; const h = (e.h || []).filter(x => x[0] !== d || x === e.h[0]); if (h[0]?.[0] !== d) h.push([d, pr.p.eur, pr.p.usd, pr.p.eurF, pr.p.usdF]); if (h.length > 60) h.splice(1, h.length - 60); save({ ...e, pr, pt: Date.now(), h }); }
+    paint(); if (force) toast('Precios actualizados');
+  } catch { if (force) toast('No se pudieron actualizar. Comprueba la conexión.'); }
+}
+
+/* Lector de texto */
+const loadScript = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = () => no(new Error('script')); document.head.append(s); });
+let ready; const prepare = () => ready ||= (async () => {
+  const nm = Api.names().then(l => names = new Engine.Names(l));
+  if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js');
+  const mk = async psm => { const w = await Tesseract.createWorker('eng', 1, { workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js', corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0', langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int' }); await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_do_invert: '0' }); return w; };
+  const [a, b, c] = await Promise.all([mk('7'), mk('7'), mk('6'), nm]); ocr = { title: [a, b], foot: c };
+})().catch(e => { ready = null; throw e; });
+// toDataURL y no el lienzo: así se evita canvas.toBlob, que el navegador puede aplazar 1 s si la página está ocupada
+const read = (w, c) => Promise.race([w.recognize(c.toDataURL()).then(r => r.data), new Promise((_, no) => setTimeout(() => no(new Error('lector')), 10000))]);
+
+/* Fotograma: imagen + cartas detectadas en ella */
+const vid = $('vid'), ov = $('ov'), ctxO = ov.getContext('2d'), shotC = $('shot'), ctxShot = shotC.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); return { c, x }; };
+const small = mk(), camFull = mk();
+const size = (c, w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
+function region(pic, cap) {                                    // zona visible y escala de trabajo
+  const vw = pic.videoWidth || pic.width, vh = pic.videoHeight || pic.height, b = $('stage'), W = b.clientWidth, H = b.clientHeight, file = mode === 'file';
+  const k = (file ? Math.min : Math.max)(W / vw, H / vh), sw = file ? vw : W / k, sh = file ? vh : H / k, m = Math.min(1, cap / Math.max(sw, sh));
+  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, w: Math.round(sw * m), h: Math.round(sh * m), k: k / m, ox: file ? (W - vw * k) / 2 : 0, oy: file ? (H - vh * k) / 2 : 0, W, H };
+}
+const halves = (a, b) => Math.min(Engine.corr(a[0], b[0]), Engine.corr(a[1], b[1])), alike = (a, b) => Math.max(halves(a.in, b.in), halves(a.out, b.in), halves(a.in, b.out)), SAME = .66;            // medido: misma carta >= 0,72; cartas distintas <= 0,59
+const guide = r => { const h = Math.min(r.H - 130, (r.W - 48) * Engine.RATIO), w = h / Engine.RATIO, x = (r.W - w) / 2, y = 62 + (r.H - 62 - 44 - h) / 2; return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; };
+const boxOf = q => { const x = q.map(p => p[0]), y = q.map(p => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+const overlap = (a, b) => { const i = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])); return i / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])); };
+// pic: vídeo o lienzo. full: lienzo a tamaño de trabajo ya dibujado, o null para dibujarlo solo si hace falta (cámara)
+function look(pic, r, full, now, res) {
+  const k = res / Math.max(r.w, r.h), w = Math.round(r.w * k), h = Math.round(r.h * k), x = small.x; size(small.c, w, h);
+  if (full) x.drawImage(full.c, 0, 0, w, h); else x.drawImage(pic, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+  const print = q => [[.11, .5], [.5, .89]].map(([a, b]) => Engine.norm(Engine.crop(x, q, [.08, a, .92, b], 12, 8))), one = (q, mean, guess, alts = []) => ({ q: q.map(p => [p[0] / k, p[1] / k]), alts: alts.map(a => a.map(p => [p[0] / k, p[1] / k])), sig: { in: print(q), out: print(Engine.grow(q)) }, mean, guess });
+  const f = { r, now, ctx: full ? full.x : null, pic, qs: Engine.detect(g, w, h).map(o => one(o.q, o.mean, false, o.alts)) };
+  f.at = q => { const z = q.map(p => [p[0] * k, p[1] * k]); return { in: print(z), out: print(Engine.grow(z)) }; };
+  f.guide = () => one(guide(r).map(p => [(p[0] - r.ox) / r.k * k, (p[1] - r.oy) / r.k * k]), 0, true); return f;
+}
+const need = f => { if (!f.ctx) { size(camFull.c, f.r.w, f.r.h); camFull.x.drawImage(f.pic, f.r.sx, f.r.sy, f.r.sw, f.r.sh, 0, 0, f.r.w, f.r.h); f.ctx = camFull.x; } return f.ctx; };
+
+function overlay(r, show, guideOn) {
+  const dpr = Math.min(2, devicePixelRatio || 1), W = r.W, H = r.H; size(ov, W * dpr, H * dpr);
+  ctxO.setTransform(dpr, 0, 0, dpr, 0, 0); ctxO.clearRect(0, 0, W, H); ctxO.lineJoin = 'round'; const poly = (q, dash) => { ctxO.setLineDash(dash || []); ctxO.beginPath(); q.forEach((p, i) => i ? ctxO.lineTo(...p) : ctxO.moveTo(...p)); ctxO.closePath(); ctxO.stroke(); };
+  if (guideOn) { ctxO.strokeStyle = '#eef5eecc'; ctxO.lineWidth = 2; poly(guide(r), [14, 10]); }
+  for (const { q: q0, label, guess } of show) {
+    const q = q0.map(p => [p[0] * r.k + r.ox, p[1] * r.k + r.oy]), b = boxOf(q); if (!guess) { ctxO.strokeStyle = label ? '#ff6b3d' : '#eef5ee'; ctxO.lineWidth = b[2] - b[0] < 130 ? 2.5 : 4; poly(q); } if (!label) continue;
+    const fs = Math.max(13, Math.min(30, (b[2] - b[0]) * .17)), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2; ctxO.font = `750 ${fs}px Archivo, sans-serif`; const w = ctxO.measureText(label).width + fs, h = fs * 1.6, x = Math.max(4, Math.min(W - w - 4, cx - w / 2)), y = Math.max(4, Math.min(H - h - 4, cy));   // precio pegado a la carta
+    ctxO.fillStyle = '#ff6b3d'; ctxO.beginPath(); ctxO.roundRect ? ctxO.roundRect(x, y, w, h, fs * .45) : ctxO.rect(x, y, w, h); ctxO.fill(); ctxO.fillStyle = '#1d0a03'; ctxO.textBaseline = 'middle'; ctxO.fillText(label, x + fs / 2, y + h / 2 + 1);
+  }
+}
+
+/* Reconocer: nombre -> ediciones -> edición exacta */
+const A = [.028, .103], TRY = [[0, 'dark', A], [0, 'light', [.03, .09]], [0, 'dark', [.043, .102]], [0, 'light', A], [0, 'dark', [.02, .085]], [1, 'dark', A], [1, 'light', [.03, .09]], [0, 'light', [.02, .085]], [0, 'light', [.03, .09], 1], [0, 'dark', A, 1]];   // [girada, tinta, franja, ampliar]
+let lastOk = 0; const asked = new Map();
+async function readTitle(w, ctx, q0, [rot, ink, [y0, y1], big]) {
+  const q = rot ? Engine.rot180(q0) : big ? Engine.grow(q0) : q0, W = 460, H = Math.round((y1 - y0) * 666);                      // más pequeño = lectura más rápida
+  const d = await read(w, Engine.textCanvas(Engine.crop(ctx, q, [.06, y0, .84, y1], W, H), W, H, ink));
+  const m = names.match(d.text); if (m && m.key.length < 6 && d.confidence < 60) m.sim -= .25;          // nombres cortos: casualidad fácil
+  return { m, text: d.text.trim(), conf: d.confidence, q };
+}
+const strong = m => m && (m.sim >= .9 || m.sim >= .8 && (m.key.length >= 9 || m.gap > .2)) && m.gap > .04 && m.key.length > 3;
+const weak = m => m && m.sim >= .74 && m.gap > .02;
+
+// Lo que hace falta para saber la edición se recorta al momento; así la cámara puede seguir con la carta siguiente
+const G = [16, 22];
+// Zonas que distinguen una edición de otra: [recuadro en la foto, ancho, alto, margen de búsqueda x/y]. Se comparan con la imagen oficial de cada edición
+const ZONES = { sym: [[.80, .55, .97, .63], 68, 45, 6, 8], txt: [[.10, .63, .90, .88], 80, 35, 2, 2], pic: [[.05, .05, .95, .95], 45, 63, 2, 2] };
+const pack = a => { let t = ''; for (let i = 0; i < a.length; i++) t += String.fromCharCode(Math.max(0, Math.min(255, Math.round(a[i])))); return btoa(t); }, unpack = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+function visual(ctx, q) {
+  const o = {}; for (const z in ZONES) { const [b, w, h] = ZONES[z]; o[z] = pack(Engine.crop(ctx, q, b, w, h)); }
+  const a = Engine.crop(ctx, q, [0, 0, 1, 1], 63, 88), L = (x, y) => { const k = (y * 63 + x) * 3; return a[k] * .3 + a[k + 1] * .59 + a[k + 2] * .11; }, med = v => v.sort((a, b) => a - b)[v.length >> 1], side = [[], [], [], []], all = [];
+  for (let y = 8; y < 80; y++) { side[0].push(L(1, y)); side[1].push(L(61, y)); } for (let x = 8; x < 55; x++) side[2].push(L(x, 1)); for (let y = 6; y < 82; y += 2) for (let x = 5; x < 58; x += 2) all.push(L(x, y));
+  const top = all.sort((a, b) => a - b)[all.length * .97 | 0] || 1, m = side.slice(0, 3).map(v => med(v) / top); o.edge = m.filter(v => v > .74).length > 1 && Math.min(...m) > .5 ? 'white' : m.filter(v => v < .34).length > 1 && Math.max(...m) < .6 ? 'black' : ''; return o;
+}
+function snapshot(ctx, q) {
+  const line = (u0, u1, W) => Engine.textCanvas(Engine.crop(ctx, q, [u0, .925, u1, .988], W, 110), W, 110, 'auto');
+  return { left: line(.03, .5, 560), all: line(.03, .97, 1120), me: Engine.norm(Engine.crop(ctx, q, [0, 0, 1, 1], ...G)), vis: visual(ctx, q) };
+}
+const fix = s => s.replace(/O/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/Z/g, '2').replace(/B/g, '8');
+// Línea de abajo: colección, número y año del copyright (el último, si pone 1993-2003)
+const tokens = async c => { const t = await read(ocr.foot, c).then(d => d.text.toUpperCase()).catch(() => ''), k = t.replace(/[^A-Z0-9/]+/g, ' ').split(' ').filter(Boolean).map(fix), y = (k.join(' ').match(/(?:199[3-9]|20[0-4]\d)(?!\d|\/)/g) || []).map(Number).filter(y => y <= new Date().getFullYear() + 1); return { sets: new Set(k), nums: new Set(k.map(x => x.split('/')[0].replace(/^0+/, ''))), yrs: y.length ? [Math.max(...y)] : [] }; };
+const NOEV = { sets: new Set(), nums: new Set(), yrs: [] }, join = (a, b) => ({ sets: new Set([...a.sets, ...b.sets]), nums: new Set([...a.nums, ...b.nums]), yrs: [...a.yrs, ...b.yrs] });
+const evid = (p, t) => ({ st: t.sets.has(fix(p.set.toUpperCase())), no: t.nums.has(fix(p.no.toUpperCase()).replace(/^0+/, '')) && !/^(19|20)\d\d$/.test(p.no) });
+const looks = [];                                              // aspecto de las cartas ya confirmadas en esta sesión
+const know = (me, pr) => { looks.push({ me, pr }); if (looks.length > 400) looks.shift(); };
+async function whichPrint(x, list, first, second) {
+  if (list.length === 1) return { pr: list[0], sure: true };
+  const t1 = await first() || NOEV, exact = list.filter(p => { const e = evid(p, t1); return e.st && e.no; }), me = x.me || new Float32Array(G[0] * G[1] * 3);
+  if (exact.length === 1) { know(me, exact[0]); return { pr: exact[0], sure: true }; }                                            // número y colección leídos: no hace falta bajar imágenes
+  return rank(x, list, join(t1, await second() || NOEV));
+}
+// Siempre elige una: la edición que mejor encaja con el año, el número, el borde, el marco, el símbolo, el texto y el dibujo
+async function rank(x, list, ev) {
+  const me = x.me || new Float32Array(G[0] * G[1] * 3), vis = x.vis, cand = list.slice(0, 120), cnt = new Map(); for (const y of ev.yrs) cnt.set(y, (cnt.get(y) || 0) + 1);
+  const year = [...cnt].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0], modern = ['EN', 'E5', 'FR', 'DE', '1T', 'PT', 'JP'].some(k => ev.sets.has(k));
+  const sims = await Promise.all(cand.map(async p => Math.max(...(await Promise.all(p.im.slice(0, 2).map(u => desc(u, G)))).map(d => d ? Engine.corr(me, d) : 0))));
+  const sc = cand.map((p, i) => {
+    const { st, no } = evid(p, ev), y = +p.rel.slice(0, 4), d = Math.abs(y - year), f = { sim: 9 * sims[i], id: st && no ? 8 : st ? 3 : no ? (p.no.length > 1 ? 2.5 : .8) : 0 };
+    f.year = !year ? 0 : d === 0 ? 2.5 : d === 1 ? .3 : -2.5;
+    f.edge = !vis?.edge || !p.bc ? 0 : p.bc === vis.edge ? .8 : ['white', 'black'].includes(p.bc) ? -2.5 : -.6;
+    f.frame = !modern || !p.fr ? 0 : p.rel >= '2014-07' ? .8 : -2;
+    f.prior = p.set === 'plst' ? -.7 : p.bc === 'gold' || p.set === '30a' ? -1.5 : /★|†/.test(p.no) || p.no.endsWith('p') || p.no.endsWith('s') || p.set[0] === 'p' && p.set.length === 4 ? -.8 : p.ty === 'memorabilia' ? -1.5 : p.set === 'sld' || p.ty === 'masterpiece' ? -.3 : 0;
+    return { p, both: st && no, f, s: Object.values(f).reduce((a, b) => a + b, 0) };
+  }).sort((a, b) => b.s - a.s);
+  const top = sc.filter(c => c.s > sc[0].s - 4.5).slice(0, 10);
+  if (vis && top.length > 1 && !(top[0].both && !top[1].both)) {                                                                  // lupa: imagen grande solo de las que siguen empatadas
+    const mine = Object.fromEntries(Object.keys(ZONES).map(z => [z, vis[z] && unpack(vis[z])]));
+    await Promise.all(top.map(async c => { const im = await zones(c.p.big); for (const z in ZONES) c.f[z] = im && mine[z] ? { sym: 5, txt: 5, pic: 4 }[z] * near(mine[z], im[z], ZONES[z]) : 0; c.s = Object.values(c.f).reduce((a, b) => a + b, 0); }));
+    top.sort((a, b) => b.s - a.s);
+  }
+  rank.last = { top, year, modern, edge: vis?.edge };
+  const sure = top.length < 2 || top[0].both && !top[1].both || top[0].s - top[1].s > 1.5; if (sure) return { pr: top[0].p, sure: true };
+  const twin = looks.filter(l => l.pr.name === list[0].name).map(l => ({ l, c: Engine.corr(me, l.me) })).sort((a, b) => b.c - a.c)[0], pr = twin?.c > .93 && top.find(c => c.p.id === twin.l.pr.id && c.s > top[0].s - 1.5)?.p;
+  return { pr: pr || top[0].p, sure: !!pr };
+}
+// Parecido de una zona con la de la imagen oficial, probando pequeños desplazamientos (el borde detectado nunca es exacto)
+function near(a, b, [, w, h, mx, my]) {
+  const W = w + mx * 2, n = w * h; let best = -1; const m = [0, 0, 0], sa = [0, 0, 0];
+  for (let i = 0; i < a.length; i++) m[i % 3] += a[i] / n; for (let i = 0; i < a.length; i++) sa[i % 3] += (a[i] - m[i % 3]) ** 2;
+  for (let dy = 0; dy <= my * 2; dy++) for (let dx = 0; dx <= mx * 2; dx++) {
+    let t = 0; for (let c = 0; c < 3; c++) { let sb = 0, sbb = 0, ab = 0; for (let y = 0; y < h; y++) for (let x = 0, i = y * w * 3 + c, k = ((y + dy) * W + dx) * 3 + c; x < w; x++, i += 3, k += 3) { const v = b[k]; sb += v; sbb += v * v; ab += (a[i] - m[c]) * v; } t += ab / Math.sqrt(Math.max(1, sa[c]) * Math.max(1, sbb - sb * sb / n)) / 3; }
+    if (t > best) best = t;
+  }
+  return best;
+}
+const pixels = u => new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; const to = setTimeout(() => ok(null), 7000); i.onload = () => { clearTimeout(to); try { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); ok(x); } catch { ok(null); } }; i.onerror = () => { clearTimeout(to); ok(null); }; i.src = u + (u.includes('?') ? '&' : '?') + 'c=1'; });   // dirección propia: evita la copia en caché sin permisos CORS
+const zcache = new Map(), zones = u => {
+  if (!u) return null; if (!zcache.has(u)) { if (zcache.size > 300) zcache.delete(zcache.keys().next().value); zcache.set(u, pixels(u).then(x => { if (!x) { zcache.delete(u); return null; } const W = x.canvas.width, H = x.canvas.height, q = [[0, 0], [W, 0], [W, H], [0, H]], o = {}; for (const z in ZONES) { const [[a, b, c, d], w, h, mx, my] = ZONES[z], px = (c - a) / w * mx, py = (d - b) / h * my; o[z] = Engine.crop(x, q, [a - px, b - py, c + px, d + py], w + mx * 2, h + my * 2); } return o; })); }
+  return zcache.get(u);
+};
+const dcache = new Map(); const desc = (u, [w, h]) => {
+  if (!dcache.has(u)) dcache.set(u, pixels(u).then(x => { if (!x) { dcache.delete(u); return null; } const W = x.canvas.width, H = x.canvas.height; return Engine.norm(Engine.crop(x, [[0, 0], [W, 0], [W, H], [0, H]], [0, 0, 1, 1], w, h)); }));
+  return dcache.get(u);
+};
+
+/* Seguimiento: cada carta de la imagen es una pista independiente */
+let pending = new Set(), tracks = [], last = null, many = -1e9, sceneW = 1;
+const resetScan = () => { tracks = []; last = null; many = -1e9; lastOk = 0; };
+const pose = q => ({ x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2, h: Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) });
+function follow(f) {                                           // une lo detectado ahora con las cartas que ya se seguían
+  const now = f.now, free = new Set(f.qs), pairs = []; if (f.qs.length > 1) many = now;
+  for (const c of f.qs) { c.b = boxOf(c.q); for (const t of tracks) { const sim = alike(t.sig, c.sig), near = overlap(t.b, c.b), gap = now - t.last; if (sim > SAME || near > .6 && gap < 260 && sim > (t.name ? .62 : .5)) pairs.push([sim + (gap < 400 ? near * .6 : 0), t, c]); } }
+  pairs.sort((a, b) => b[0] - a[0]); const used = new Set(), seen = [];
+  for (const [, t, c] of pairs) if (!used.has(t) && free.has(c)) { used.add(t); free.delete(c); const gap = now - t.last, p = pose(t.q), v = pose(c.q); t.still = alike(t.sig, c.sig) > .8 && gap < 400; const jump = Math.hypot(p.x - v.x, p.y - v.y) > v.h * .07; if (t.name) back(t, f, c, gap, jump); t.q = c.q; t.alts = c.alts; t.b = c.b; t.sig = c.sig; t.guess = c.guess; t.mean = c.mean; t.last = now; t.n++; t.gone = 0; seen.push(t); }
+  for (const t of tracks) if (!used.has(t) && !t.guess && now - t.last < 500 && ![...free].some(c => overlap(c.b, t.b) > .3) && !seen.some(o => overlap(o.b, t.b) > .3)) { const g = f.at(t.q); if (halves(t.sig.in, g.in) > .72) { t.last = now; t.gone = 0; t.n++; seen.push(t); used.add(t); } }   // el borde no se distingue ahora, pero la carta sigue en su sitio
+  for (const c of free) { const t = { q: c.q, alts: c.alts, b: c.b, sig: c.sig, mean: c.mean, guess: c.guess, first: now, last: now, n: 1, gone: 0, votes: new Map(), pos: 0, miss: 0, reads: 0 }; tracks.push(t); seen.push(t); }
+  if (seen.length > 1) for (const a of seen) for (const b of seen) if (a !== b && overlap(a.b, b.b) < .12) (a.apart ||= new Map()).set(b, (a.apart.get(b) || 0) + 1);
+  for (const t of tracks) if (t.last !== now) t.gone++; window.__trk?.push([now | 0, f.qs.length, ...seen.map(t => (t.name || '?').slice(0, 9) + ' n' + t.n + ' r' + t.reads + ' m' + t.mean.toFixed(2))]);
+  tracks = tracks.filter(t => t.name ? now - t.last < 6e5 : t.busy || now - t.last < 1500 || (lost(t), false)); if (tracks.length > 250) tracks.splice(0, tracks.length - 250);
+  for (const t of seen) if (!t.name && !t.guess && t.n >= 2 && !t.img && t.mean > .72) photo(f, t);
+  return seen;
+}
+const label = t => { const e = cards.get(scans.get(t.id)?.k); return e ? money(price(e)) : ''; };
+
+async function identify(f, t, rounds) {                        // lee el título de una pista
+  const ctx = need(f); let hit = null, maybe = null; t.reads++;
+  // [recuadro, variante]: primero las dos tintas habituales; después, los recuadros alternativos por si el detectado es solo una parte de la carta
+  const qs = [t.q, ...(t.alts || [])], sig = t.sig, seq = (lastOk === 5 || lastOk === 6 ? [[0, 5], [0, 6]] : []).concat([[0, 0], [0, 1], [1, 0], [1, 1], [0, 8], [0, 9], [2, 0], [2, 1], [0, 3], [0, 7], [1, 3], [1, 7], [0, 0], [0, 1], [0, 2], [0, 4], [0, 5], [0, 6]]).filter(([i]) => qs[i]);
+  for (let k = 0; k < rounds && !hit; k++) {                                                               // dos lecturas a la vez
+    const two = ocr.title.map((w, i) => [w, seq[(t.pos + i) % seq.length]]); t.pos += 2;
+    const jobs = two.map(async ([w, [i, v]]) => ({ i: v, ...await readTitle(w, ctx, qs[i], TRY[v]) }));
+    const quick = await new Promise(ok => { jobs.forEach(j => j.then(t => strong(t.m) && ok(t)).catch(() => {})); Promise.allSettled(jobs).then(() => ok(null)); });
+    const res = quick ? [quick] : (await Promise.allSettled(jobs)).map(x => x.value).filter(Boolean).sort((a, b) => (b.m?.sim || 0) - (a.m?.sim || 0));   // si una lectura es clara, no espera a la otra
+    if (window.__log) res.forEach(x => window.__log.push([f.now | 0, x.i, x.text, x.m?.name, x.m?.sim]));
+    for (const x of res) if (weak(x.m)) {                                                                  // dos lecturas dudosas que coinciden valen como una buena
+      const w = strong(x.m) || maybe?.name === x.m.name ? 1 : .55; if (!maybe || w > maybe.w) maybe = { ...x, name: x.m.name, w }; if (w === 1) break;
+    }
+    if (maybe?.w === 1) hit = maybe;
+    for (const x of res) if (x.conf > 55 && Engine.flat(x.text).length >= 6) { const twice = t.alt && Engine.sim(t.alt.text, x.text) > .8; if (x.conf > (t.alt?.conf || 0)) t.alt = x; t.alt.twice ||= twice; }
+  }
+  hit ||= maybe; const alt = t.alt;
+  if (!hit && alt && !t.guess && (alt.twice || t.miss > 1 || alt.conf > 78 && (alt.m?.sim || 0) < .6 && Engine.flat(alt.text).length > 9)) { const n = await foreign(alt.text); if (n) hit = { ...alt, name: n, w: 1 }; else if (n === undefined && alt.twice) hit = { ...alt, name: clean(alt.text), raw: true, w: 1 }; else t.alt = null; }   // sin red: guarda lo leído y ya se buscará
+  if (!hit) { t.miss++; return; } t.miss = 0; lastOk = hit.i;
+  const v = (t.votes.get(hit.name) || 0) + hit.w; t.votes.set(hit.name, v); if (v >= 1 && !t.name) christen(f, t, hit, sig, ctx);
+}
+function christen(f, t, hit, sig, ctx) {                       // la pista ya tiene nombre: ¿carta nueva, la misma de antes u otra copia?
+  t.name = hit.name; t.raw = hit.raw; const same = tracks.filter(o => o !== t && o.name === hit.name).sort((a, b) => b.last - a.last);
+  const o = same.find(o => !(t.apart?.get(o) >= 3));           // vistas a la vez en sitios distintos = cartas distintas
+  if (o) {
+    const gap = t.first - o.last, sim = alike(o.sig, sig), moved = overlap(o.b, t.b) < .5;
+    if (sim > .35 || gap < 250 && !moved) {
+      t.id = o.id; t.dup = o.dup; t.doubt = o.doubt; t.ev = o.ev; tracks = tracks.filter(x => x !== o); last = t;
+      if (!S.dup || gap < 250 || f.now - many < 4000 && !moved) return; if (gap < 1500 || f.now - many < 4000) return maybeCopy(t); return again(f, t, ctx);
+    }
+    if (gap < 1500 || f.now - many < 4000) t.of = o;           // mismo nombre con otro aspecto: solo cuenta si resulta ser otra edición
+  }
+  fresh(t, snapshot(ctx, hit.q));
+}
+function fresh(t, shot) {
+  t.id = uid(); t.dup = null; last = t; $('curN').textContent = t.name.split(' // ')[0]; $('curE').textContent = 'Guardada. Buscando precio…'; $('curE').className = 'ed'; $('price').textContent = ''; $('acts').hidden = true;
+  const job = resolve(t, shot).finally(() => pending.delete(job)); pending.add(job);                       // en segundo plano
+}
+function back(t, f, c, gap, jump) {                            // la misma imagen sigue delante, o ha vuelto tras desaparecer
+  if (!S.dup || t.gone < 2 || gap < 250 && !(jump && gap > 120)) return; const p = pose(t.q), v = pose(c.q);
+  if (f.now - many < 4000 && Math.hypot(p.x - v.x, p.y - v.y) < v.h * .08) return;                         // entre varias cartas quietas, solo se perdió de vista
+  if (gap < 1500 || f.now - many < 4000) return maybeCopy(t);
+  t.q = c.q; again(f, t, null);
+}
+function again(f, t, ctx) {                                    // otra copia: suma una unidad
+  const o = scans.get(t.id), e = o?.st === 'ok' && cards.get(o.k); if (!e) return fresh(t, snapshot(ctx || need(f), t.q));
+  const { id } = record(e.pr, { fin: e.fin, src: mode, sure: e.sure }); t.id = id; t.dup = null; last = t; session.push(id); shown = e.k; paint(); beep(false);
+  if (mode === 'cam') toast(`Otra copia de ${e.pr.name}: ${e.qty + 1} unidades`, () => { const x = scans.get(id); if (!x) return; scans.delete(id); fall(x.k, x.n); commit([x.k], [id]); paint(); });
+}
+function maybeCopy(t) {                                        // desapareció un instante: ¿otra copia igual o un tapón con la mano? Se pregunta, no se inventa
+  const x0 = scans.get(t.dup), x = setScan(x0?.st === 'dup' ? { ...x0, n: x0.n + 1, t: Date.now() } : { id: uid(), t: Date.now(), src: mode, name: t.name, n: 1, st: 'dup', of: t.id }); t.dup = x.id; commit([], [x.id]);
+  if (mode === 'cam') toast(`¿Otra copia de ${t.name}?`, () => acceptCopy(x.id, 1), 5000, 'Sumar');
+}
+async function recheck(f, t) {                                 // edición dudosa y la carta sigue delante: vuelve a leer el número de coleccionista
+  if (!t.doubt || t.checking || (t.tries = (t.tries || 0) + 1) > 8) return; t.checking = true;
+  try {
+    const shot = snapshot(need(f), t.q), k = await tokens(shot[t.tries % 2 ? 'left' : 'all']); t.ev = join(t.ev || NOEV, k);
+    const list = await Api.prints(t.name), hit = list.filter(p => { const e = evid(p, t.ev); return e.st && e.no; }), new1 = hit.length === 1; let { pr, sure } = new1 ? { pr: hit[0], sure: true } : await rank(shot, list, t.ev);
+    const x = scans.get(t.id), e = x?.st === 'ok' && cards.get(x.k); if (!e || e.sure) { if (e?.sure) t.doubt = false; return; }
+    if (!sure && pr.id !== e.pr.id) { if (t.alt2 !== pr.id) { t.alt2 = pr.id; return; } }                                         // sin certeza, cambia solo si dos lecturas seguidas coinciden
+    if (sure) { t.doubt = false; if (new1) know(shot.me, pr); } else if (pr.id === e.pr.id) return;
+    const y = move(e, pr, pr.fin.includes(e.fin) ? e.fin : best(pr), x.n, sure); if (last === t) shown = y.k; paint();
+  } catch {} finally { t.checking = false; }
+}
+function photo(f, t) {
+  const ctx = need(f), W = 200, H = 280, a = Engine.crop(ctx, t.q, [0, 0, 1, 1], W, H), c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), im = x.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) { for (let k = 0; k < 3; k++) im.data[i * 4 + k] = a[i * 3 + k]; im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); t.me = Engine.norm(Engine.crop(ctx, t.q, [0, 0, 1, 1], ...G)); t.vis = visual(ctx, t.q); t.img = c.toDataURL('image/jpeg', .72);
+}
+function lost(t) {                                             // se fue sin que pudiera leerla: guarda su foto para ponerle nombre luego
+  if (!t.img || t.guess || t.last - t.first < (mode === 'file' ? 90 : 200) || t.n < 3) return;
+  if (tracks.some(o => o !== t && o.name && (alike(o.sig, t.sig) > .5 || overlap(o.b, t.b) > .3 && o.first <= t.last && o.last >= t.first))) return;     // era una carta ya leída, o un trozo de ella
+  if (tracks.some(o => o !== t && !o.name && o.img && o.last >= t.last && (alike(o.sig, t.sig) > .5 || overlap(o.b, t.b) > .3 && o.first <= t.last))) return;   // ya hay otra foto mejor de la misma
+  const x = setScan({ id: uid(), t: Date.now(), src: mode, name: '', n: 1, st: 'unk', img: t.img, me: Array.from(t.me), vis: t.vis }); session.push(x.id); commit([], [x.id]); paintSession(); if (mode === 'cam') toast('No he podido leer esa carta. Guardo su foto para que le pongas nombre.', null, 4500);
+}
+const flush = () => { const all = tracks.filter(t => !t.name).sort((a, b) => a.n - b.n); for (const t of all) { lost(t); tracks = tracks.filter(o => o !== t); } };
+function acceptCopy(id, n) {
+  const x = scans.get(id), o = scans.get(x?.of), e = o?.st === 'ok' ? cards.get(o.k) : [...cards.values()].find(e => e.pr.name === x?.name); if (!x || x.st !== 'dup') return;
+  if (!e) return toast('Espera a que la primera copia tenga precio'); n = Math.min(n, x.n);
+  if (n === x.n) scans.delete(id); else setScan({ ...x, n: x.n - n }); commit([], [id]); session.push(record(e.pr, { fin: e.fin, src: x.src, n, sure: e.sure }).id); shown = e.k; paint();
+}
+async function resolve(me, shot) {
+  const x = setScan({ id: me.id, t: Date.now(), src: mode, name: me.name, raw: me.raw, n: 1, st: 'wait', me: Array.from(shot.me), vis: shot.vis }); session.push(x.id); const saved = commit([], [x.id]); paintSession();   // grabada antes de preguntar el precio
+  const a = tokens(shot.left); let b; await saved;
+  if (await settle(x.id, () => a, () => b ||= tokens(shot.all))) return;
+  const ev = (await Promise.all([a, b ||= tokens(shot.all)])).map(t => [[...t.sets], [...t.nums], t.yrs]), y = scans.get(x.id); if (y?.st === 'wait') { setScan({ ...y, ev }); commit([], [y.id]); }   // sin red: guarda lo leído para acertar la edición luego
+  if (last === me) $('curE').textContent = 'Guardada. El precio llegará con la conexión'; if (Date.now() - (resolve.t || 0) > 20000) { resolve.t = Date.now(); toast('Sin conexión con los precios. Sigue escaneando: todo queda guardado.', null, 5000); }
+}
+const busyIds = new Set();
+async function settle(id, first, second) {                     // pone precio y edición a un escaneo guardado
+  if (busyIds.has(id)) return true; busyIds.add(id);
+  try {
+    let x = scans.get(id); if (x.raw) { const n = await Api.fuzzy(x.name); if (!(x = scans.get(id))) return true; if (n) { x = setScan({ ...x, name: n, raw: undefined }); const o = tracks.find(t => t.id === id); if (o) o.name = n; } }
+    const list = x.raw ? [] : await Api.prints(x.name); if (!(x = scans.get(id)) || x.st !== 'wait') return true;
+    if (!list.length) { setScan({ id, t: x.t, src: x.src, name: x.name, n: x.n, st: 'none' }); commit([], [id]); if (last?.id === id) $('curE').textContent = 'No la encuentro en papel'; paint(); return true; }
+    const { pr, sure } = await whichPrint(x, list, first, second); if (scans.get(id)?.st !== 'wait') return true;
+    const tr = tracks.find(t => t.id === id), o = tr?.of, ox = o && scans.get(o.id); if (tr) tr.of = null;
+    if (ox?.st === 'ok' && cards.get(ox.k)?.pr.id === pr.id && !(tr.apart?.get(o) >= 3)) {                 // era la misma carta vista de otra forma
+      scans.delete(id); commit([], [id]); session = session.filter(i => i !== id); tr.id = o.id; tr.dup = o.dup; tracks = tracks.filter(t => t !== o); if (tr.first - o.last > 250) maybeCopy(tr); shown = ox.k; paint(); return true;
+    }
+    const { e } = record(pr, { sure, scan: scans.get(id) }); if (tr) { tr.doubt = !sure; tr.ev = sure ? null : join(await first() || NOEV, await second() || NOEV); } if (session.includes(id)) { if (last?.id === id || !last || !scans.get(last.id) || scans.get(last.id).st === 'ok') shown = e.k; if (Date.now() - x.t < 15000) beep((price(e) || 0) >= S.alert); } paint(); return true;
+  } catch (e) { return false; } finally { busyIds.delete(id); }
+}
+const BOOT = Date.now(); let retrying = false;
+async function retry() {                                       // escaneos que se quedaron sin precio: al abrir, al volver la red y cada poco
+  if (retrying) return; retrying = true;
+  try { for (const x of [...scans.values()].filter(x => x.st === 'wait' && (x.t < BOOT || Date.now() - x.t > 4000))) { const [a, b] = (x.ev || []).map(([s, n, y]) => ({ sets: new Set(s), nums: new Set(n), yrs: y || [] })); if (!await settle(x.id, async () => a, async () => b)) break; } } finally { retrying = false; }
+}
+const clean = t => t.replace(/[^\p{L}\p{N}' ,-]/gu, ' ').split(/\s+/).filter(w => w.length > 1).join(' ').replace(/^[ ,'-]+|[ ,'-]+$/g, '');
+async function foreign(text) {                                 // cartas en español u otros idiomas: pregunta por el nombre impreso
+  const k = Engine.flat(text); if (asked.has(k)) return asked.get(k);
+  if (foreign.t && Date.now() - foreign.t < 700 && mode === 'cam') return null; foreign.t = Date.now();
+  const words = clean(text); if (words.length < 5) return null;
+  let n = null; try { n = await Api.fuzzy(words); } catch { return words.length > 7 ? undefined : null; } asked.set(k, n); return n;
+}
+/* Cámara */
+let stream = null, camOn = false;
+async function startCam() {
+  $('go').disabled = true;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Insecure' });
+    shotC.hidden = true; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    vid.srcObject = stream; vid.removeAttribute('src'); await vid.play(); $('start').hidden = true; camOn = true; resetScan();
+    const tr = stream.getVideoTracks()[0]; $('torch').hidden = !tr.getCapabilities?.().torch; $('torch').setAttribute('aria-pressed', 'false'); tr.onended = () => { if (camOn) stopCam(); };
+    navigator.wakeLock?.request('screen').catch(() => {});
+    hint('Preparando el lector…'); camLoop(); await prepare(); hint('');
+  } catch (e) {
+    const m = { NotAllowedError: 'Has denegado el permiso de cámara. Actívalo en los ajustes del navegador para esta página.', NotFoundError: 'No encuentro ninguna cámara en este dispositivo.', NotReadableError: 'Otra aplicación está usando la cámara. Ciérrala y vuelve a probar.', Insecure: 'La cámara solo funciona si abres la app con https o en localhost.' }[e.name];
+    if (m) { stopCam(); $('stText').textContent = m; } else hint('No se pudo cargar el lector. Comprueba la conexión y vuelve a abrir la cámara.');
+  } finally { $('go').disabled = false; }
+}
+function stopCam() { camOn = false; stream?.getTracks().forEach(t => t.stop()); stream = null; vid.srcObject = null; $('start').hidden = false; $('torch').hidden = true; hint(''); ctxO.clearRect(0, 0, ov.width, ov.height); }
+async function camLoop() {
+  const mine = stream; let noQ = 0, busy = 0, turn = 0;
+  while (camOn && stream === mine) {
+    if (vid.videoWidth && !document.hidden) {
+      const now = performance.now(), r = region(vid, 1920), f = look(vid, r, null, now, 400);
+      if (f.qs.length) noQ = 0; else { noQ ||= now; if (now - noQ > 450) f.qs = [f.guide()]; }               // sin borde detectado, prueba el marco guía solo si la cosa sigue así
+      const seen = follow(f), todo = seen.filter(t => !t.name && !t.busy && t.n > 1 && (t.reads < 14 || t.n % 6 === 0)); overlay(r, seen.map(t => ({ q: t.q, label: label(t), guess: t.guess })), !seen.some(t => !t.guess));
+      if (ocr && names && !busy && todo.length) { const t = todo[turn++ % todo.length]; busy = t.busy = 1; identify(f, t, 1).catch(e => console.warn(e)).finally(() => { busy = t.busy = 0; }); }
+      if (ocr && names) { const d = seen.find(t => t.doubt && t.still); if (d && !busy) recheck(f, d); }
+      const calm = seen.length && seen.every(t => t.name); if (ocr && names) hint(calm ? '' : seen.some(t => !t.guess && t.miss > 6) ? 'Acerca la carta y evita reflejos en el nombre' : !seen.length || seen[0].guess ? 'Coloca las cartas a la vista' : 'Leyendo…');
+      const cost = performance.now() - now; await new Promise(r => setTimeout(r, calm ? 60 : Math.max(8, cost * .6)));   // rápido al buscar, tranquilo con todo leído
+    } else { for (const t of tracks) t.last = Math.max(t.last, performance.now() - (vid.videoWidth ? 0 : 1e9)); await new Promise(r => setTimeout(r, 90)); }
+  }
+}
+
+/* Vídeo subido: se recorre fotograma a fotograma */
+let job = 0, paused = false;
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('tarde'), ms))]);
+const seek = t => new Promise(ok => { let d = false; const fin = v => { if (d) return; d = true; vid.removeEventListener('seeked', s); ok(v); }; const s = () => { vid.requestVideoFrameCallback ? (vid.requestVideoFrameCallback(() => fin(true)), setTimeout(fin, 120, true)) : setTimeout(fin, 40, true); }; vid.addEventListener('seeked', s); setTimeout(fin, 4000, false); vid.currentTime = t; });
+const blank = p => { const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(p, 0, 0, 8, 8); return x.getImageData(0, 0, 8, 8).data.every((v, i) => i % 4 === 3 || v < 3); };
+
+// Un fotograma del vídeo: detecta, sigue y lee todas las cartas pendientes
+async function frame(full, t, D) {
+  const r = region(full.c, 1e9), f = look(null, r, full, t * 1000, r.w * r.h > 3e6 || Math.max(r.w, r.h) > 2000 ? 560 : 460), seen = follow(f), draw = () => overlay(r, seen.map(t => ({ q: t.q, label: label(t) })), false);
+  const dpr = Math.min(2, devicePixelRatio || 1), k = Math.min(1, Math.max(r.W, r.H) * dpr / Math.max(r.w, r.h)); size(shotC, Math.round(r.w * k), Math.round(r.h * k)); ctxShot.drawImage(full.c, 0, 0, shotC.width, shotC.height); shotC.hidden = false; draw();
+  $('prog').firstElementChild.style.width = Math.min(100, t / D * 100) + '%'; hint(`${clock(t)} de ${clock(D)}`);
+  for (const t of seen.sort((a, b) => b.mean - a.mean)) { if (t.name || t.reads > 12 && t.n % 5) continue; await identify(f, t, t.n < 2 ? 1 : t.reads < 4 ? 5 : 2).catch(e => console.warn(e)); }
+  for (const t of seen) if (t.doubt) await recheck(f, t); draw();
+}
+const rest = async id => { while (paused && id === job) await new Promise(r => setTimeout(r, 120)); return id === job; };
+
+async function native(file, id) {                              // con el reproductor del navegador; devuelve el segundo donde se atascó, o -1 si acabó
+  if (/[?&]conversor/.test(location.search)) return 0;         // solo para la prueba automática
+  if (native.u) URL.revokeObjectURL(native.u); vid.srcObject = null; vid.playbackRate = 1; vid.src = native.u = URL.createObjectURL(file); vid.load();
+  const meta = await new Promise(ok => { const go = v => ok(v); vid.onloadedmetadata = () => go(true); vid.onerror = () => go(false); setTimeout(go, 9000, false); });
+  vid.onerror = null; if (id !== job) return -1; if (!meta || !vid.videoWidth) return 0;
+  const played = await within(vid.play().then(() => 'ok', () => 'no'), 2500); if (vid.readyState < 2) await within(new Promise(r => vid.onloadeddata = r), 3000);   // en iPhone no hay imagen hasta que arranca
+  $('prog').hidden = false; return vid.requestVideoFrameCallback && played === 'ok' ? stream2(id) : jumps(id, 0);
+}
+const capture = (o, pic) => { const vw = pic.videoWidth || pic.width, vh = pic.videoHeight || pic.height, m = Math.min(1, 2560 / Math.max(vw, vh)); size(o.c, Math.round(vw * m), Math.round(vh * m)); o.x.drawImage(pic, 0, 0, o.c.width, o.c.height); return o; };
+// El vídeo se reproduce y se captura cada imagen que pasa, sin saltos. Si la lectura se retrasa, el vídeo espera.
+async function stream2(id) {
+  const pool = Array.from({ length: 4 }, mk), queue = []; let lastT = -1, ended = false, wake = () => {}, held = false, beat = performance.now(), dark = 0, fast = 0; const D = () => isFinite(vid.duration) ? vid.duration : Math.max(1, vid.currentTime);
+  const play = () => { held = false; beat = performance.now(); vid.play().catch(() => {}); };
+  const tick = (_, m) => {
+    if (id !== job || ended) return; beat = performance.now(); const t = m.mediaTime;
+    if (t - lastT >= .03 || t < lastT) { const o = pool.pop(); if (o) { capture(o, vid); if (t - lastT > .2 && lastT >= 0 && vid.playbackRate > 1) vid.playbackRate = 1; queue.push({ o, t }); lastT = t; wake(); } else if (!held) { held = true; vid.pause(); vid.playbackRate = 1; fast = 0; } }
+    vid.requestVideoFrameCallback(tick);
+  };
+  vid.onended = () => { ended = true; wake(); }; vid.requestVideoFrameCallback(tick); if (vid.currentTime > .15) vid.currentTime = 0; if (vid.paused) play();
+  try {
+    for (;;) {
+      if (id !== job) return -1;
+      if (paused) { vid.pause(); if (!await rest(id)) return -1; play(); }
+      if (!queue.length) {
+        if (ended) return lastT < 0 ? 0 : -1; if (held || vid.paused && !document.hidden) play();
+        if (document.hidden) beat = performance.now(); if (performance.now() - beat > 5000) return vid.currentTime >= D() - .3 && lastT > 0 ? -1 : jumps(id, Math.max(0, lastT));   // no llegan imágenes: a saltos
+        await within(new Promise(r => wake = r), 400); continue;
+      }
+      const { o, t } = queue.shift(); if (t < 2 && blank(o.c)) { if (++dark > 25) return 0; } else await frame(o, t, D()); pool.push(o);
+      if (held && queue.length < 2) play(); else if (!held && !queue.length && ++fast > 12 && vid.playbackRate < 2) { vid.playbackRate = 2; fast = -40; }
+    }
+  } finally { vid.onended = null; vid.pause(); }
+}
+async function jumps(id, from) {                               // sin reproducción continua: avanza a saltos cortos
+  let D = vid.duration; if (!isFinite(D)) { await seek(1e6); D = vid.duration; } if (!(D > 0) || !isFinite(D)) return 0; vid.pause(); let bad = 0, dark = 0; const o = mk();
+  for (let t = from; t < D; t += .12) {
+    if (!await rest(id)) return -1; const ok = await seek(Math.min(t, Math.max(0, D - .05))); if (id !== job) return -1;
+    if (!ok && ++bad > 1) return Math.max(0, t - .5); if (ok) bad = 0; capture(o, vid); if (t < 2 && blank(o.c)) { if (++dark > 8) return 0; continue; } await frame(o, t, D);
+  }
+  return -1;
+}
+// Decodificador propio (ffmpeg) para lo que el navegador no abre: HEVC, AVI, MKV, WMV, vídeos dañados…
+const FF = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/';
+const ffWorker = `let core,dur=0,log='';
+onmessage=async e=>{const m=e.data;try{
+ if(m.file){importScripts('${FF}ffmpeg-core.js');core=await createFFmpegCore({mainScriptUrlOrBlob:'x#'+btoa(JSON.stringify({wasmURL:'${FF}ffmpeg-core.wasm',workerURL:''}))});
+  core.setLogger(l=>{log=(log+l.message+'\\n').slice(-4000);const d=/Duration: (\\d+):(\\d+):([\\d.]+)/.exec(l.message);if(d)dur=d[1]*3600+d[2]*60+ +d[3]});
+  core.FS.mkdir('/in');core.FS.mount(core.FS.filesystems.WORKERFS,{files:[new File([m.file],'v')]},'/in');core.FS.mkdir('/out');core.exec('-hide_banner','-i','/in/v');core.reset();postMessage({dur,ok:/Video:/.test(log),log});return}
+ core.exec('-hide_banner','-loglevel','error','-skip_loop_filter','all','-skip_frame','noref','-ss',String(m.t),'-t',String(m.n),'-i','/in/v','-an','-sn','-vf',"fps=10,scale='if(gt(iw,ih),min(1440,iw),-2)':'if(gt(iw,ih),-2,min(1440,ih))':flags=fast_bilinear",'-pix_fmt','bgr24','/out/%03d.bmp');core.reset();
+ const out=[];for(const f of core.FS.readdir('/out').filter(f=>f[0]!=='.').sort()){const b=core.FS.readFile('/out/'+f),v=new DataView(b.buffer,b.byteOffset),o=v.getUint32(10,true),w=v.getInt32(18,true),H=v.getInt32(22,true),h=Math.abs(H),st=(w*3+3)&~3,a=new Uint8ClampedArray(w*h*4);core.FS.unlink('/out/'+f);
+  for(let y=0,k=0;y<h;y++){let q=o+(H>0?h-1-y:y)*st;for(let x=0;x<w;x++,q+=3,k+=4){a[k]=b[q+2];a[k+1]=b[q+1];a[k+2]=b[q];a[k+3]=255}}out.push({w,h,a:a.buffer})}
+ postMessage({out},out.map(o=>o.a));
+}catch(x){postMessage({err:String(x&&x.message||x)})}}`;
+async function decoded(file, id, from) {
+  hint('Este vídeo necesita conversión. Preparándola (32 MB la primera vez)…'); const w = new Worker(URL.createObjectURL(new Blob([ffWorker], { type: 'text/javascript' })));
+  const ask = (m, ms) => new Promise((ok, no) => { const to = setTimeout(() => no(new Error('tiempo')), ms); w.onmessage = e => { clearTimeout(to); e.data.err ? no(new Error(e.data.err)) : ok(e.data); }; w.onerror = e => { clearTimeout(to); no(new Error(e.message || 'lector')); }; w.postMessage(m); });
+  try {
+    const info = await ask({ file }, 180000); if (id !== job) return; if (!info.ok) throw new Error('formato');
+    const o = mk(), D = info.dur || 1e9; let seen = 0; vid.removeAttribute('src'); vid.load(); $('prog').hidden = false;
+    let next = ask({ t: from, n: 1 }, 300000);
+    for (let t = from; t < D; t += 1) {                        // en trozos de 1 s: convierte el siguiente mientras lee este
+      hint(seen ? `Convirtiendo… ${clock(t)} de ${clock(D)}` : 'Convirtiendo los primeros segundos…'); const { out } = await next; if (id !== job) return; if (!out.length) { if (!seen) throw new Error('formato'); break; } next = t + 1 < D ? ask({ t: t + 1, n: 1 }, 300000) : null; next?.catch(() => {});
+      for (let i = 0; i < out.length; i++) {
+        if (!await rest(id)) return; const b = out[i]; size(o.c, b.w, b.h); o.x.putImageData(new ImageData(new Uint8ClampedArray(b.a), b.w, b.h), 0, 0); seen++;
+        await frame(o, t + i / 10, D === 1e9 ? t + 1 : D);
+      }
+    }
+  } finally { w.terminate(); }
+}
+async function runVideo(file) {
+  const id = ++job; paused = false; resetScan(); session = []; shown = null; $('stage').classList.add('file'); $('start').hidden = true; $('vctl').hidden = false; $('pause').disabled = false; $('pause').textContent = 'Pausar'; hint('Abriendo el vídeo…'); navigator.wakeLock?.request('screen').catch(() => {});
+  const fail = t => { if (id !== job) return; hint(''); $('prog').hidden = shotC.hidden = true; ctxO.clearRect(0, 0, ov.width, ov.height); $('start').hidden = false; $('vctl').hidden = !session.length; $('stText').textContent = t; paint(); };
+  if (!file.size) return fail('El archivo está vacío. Si está en iCloud o Drive, descárgalo primero al móvil.');
+  try { hint('Preparando el lector…'); await prepare(); } catch { return fail('No se pudo cargar el lector. Comprueba la conexión y vuelve a elegir el vídeo.'); }
+  if (id !== job) return; hint('Abriendo el vídeo…');
+  try { const at = await native(file, id).catch(e => { console.warn(e); return 0; }); if (id !== job) return; if (at >= 0) await decoded(file, id, at); }
+  catch (e) { console.warn(e); return fail(e.message === 'formato' ? 'Ese archivo no contiene un vídeo que pueda leer.' : session.length ? 'El vídeo se cortó a medias. Lo reconocido hasta ahí está guardado.' : 'No pude convertir ese vídeo. Comprueba la conexión, o prueba con un trozo más corto.'); }
+  if (id !== job) return; flush();
+  while (pending.size && id === job) { hint('Consultando los últimos precios…'); await Promise.race(pending); }
+  if (id !== job) return; $('prog').hidden = true; $('pause').disabled = true; const n = session.reduce((a, i) => a + (/ok|wait/.test(scans.get(i)?.st) ? scans.get(i).n : 0), 0), un = session.some(i => scans.get(i)?.st === 'unk');
+  hint(n || un ? `Vídeo terminado: ${n} ${n === 1 ? 'carta guardada' : 'cartas guardadas'}${session.some(i => scans.get(i)?.st === 'wait') ? '. Faltan precios: llegarán con la conexión' : ''}${un ? '. Alguna no se leyó: ponle nombre en Colección' : ''}` : 'Vídeo terminado sin reconocer cartas. Graba más cerca y con buena luz.');
+}
+const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+
+/* Navegación */
+function go(v) {
+  if (v === view && v !== 'col') return; const was = view; view = v; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
+  $('scan').classList.toggle('on', v !== 'col'); $('col').classList.toggle('on', v === 'col');
+  if (v === 'col') { if (was === 'cam' && camOn) stopCam(); if (was === 'file' && !$('prog').hidden && !paused) $('pause').click(); paintCol(); return; }
+  if (v === mode) { paint(); return; }
+  if (v === 'file') stopCam(); else { job++; vid.removeAttribute('src'); vid.load(); shotC.hidden = true; }
+  mode = v; const c = v === 'cam'; $('stage').classList.toggle('file', !c); $('start').hidden = false; $('vctl').hidden = true; $('prog').hidden = true; hint(''); ctxO.clearRect(0, 0, ov.width, ov.height); resetScan();
+  $('stTitle').textContent = c ? 'Voltea cartas y mira cuánto valen' : 'Saca las cartas de un vídeo'; $('go').textContent = c ? 'Abrir la cámara' : 'Elegir vídeo';
+  $('stText').textContent = c ? 'Pasa cartas por delante o enseña varias a la vez sobre la mesa. Cada una se reconoce, muestra su precio y se guarda sola.' : 'Grábate pasando cartas, amontonándolas o con varias sobre la mesa. Vale cualquier formato y calidad, y el vídeo no sale de tu dispositivo.';
+}
+
+/* Hojas */
+const dlg = $('dlg'), sheet = h => { $('sheet').innerHTML = h; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; };
+const head = t => `<div class="hd"><h2>${esc(t)}</h2><button class="ico" data-x aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+const finN = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' };
+async function cardSheet(k) {
+  let e = cards.get(k); if (!e) return; let list = [e.pr];
+  const draw = () => {
+    e = cards.get(k); if (!e) { dlg.close(); return; } const v = price(e), top = $('sheet').querySelector('.eds')?.scrollTop, y = dlg.scrollTop;
+    const sell = `<div class="sec"><h3>Vender esta carta</h3>${shopList(sellCard(e))}<p class="note">${e.sure ? '' : 'La edición es la más parecida que he encontrado. '}${eur(e) == null ? '' : `En Cardmarket, vendida a ${euro(eur(e))}, te quedarían ${euro(net(eur(e)))} tras su comisión del 5 %. `}Comprueba en cada web que la versión es la tuya; si CardTrader no la encuentra, búscala allí por el nombre.</p></div>`;
+    const eds = `<div><p style="font-weight:650;margin-bottom:8px">${e.sure ? 'Edición' : 'Edición más parecida'}</p><div class="eds">${list.map(p => `<button data-p="${esc(p.id)}" aria-pressed="${p.id === e.pr.id}"><img src="${link(p.im[0] || '')}" alt="" loading="lazy"><span>${esc(p.sn)}<br><small class="sm">${esc(p.set.toUpperCase())} ${esc(p.no)} · ${esc(p.rel.slice(0, 4))}${p.fx ? ' · ' + esc(p.fx) : ''}</small></span><span class="num">${esc(val(p.p, p.fin.includes(e.fin) ? e.fin : best(p)) == null ? '–' : money(val(p.p, p.fin.includes(e.fin) ? e.fin : best(p))))}</span></button>`).join('')}</div></div>`;
+    sheet(`${head(e.pr.name)}<div class="duo"><img src="${link(e.pr.big || e.pr.im[0] || '')}" alt=""><div><div class="num">${esc(money(v))}</div><p class="sm" style="margin:6px 0 12px">${esc(e.pr.sn)} · ${esc(e.pr.set.toUpperCase())} ${esc(e.pr.no)}<br>${S.cur === 'eur' ? 'Cardmarket' : 'TCGplayer'}, precio diario</p><div class="step"><button data-q="-1" aria-label="Quitar una">−</button><output class="num" aria-label="Unidades">${e.qty}</output><button data-q="1" aria-label="Sumar una">+</button></div></div></div>
+    ${e.pr.fin.length > 1 ? `<div class="seg">${e.pr.fin.map(f => `<button data-f="${esc(f)}" aria-pressed="${f === e.fin}">${esc(finN[f] || f)}</button>`).join('')}</div>` : ''}
+    <div><div class="fld"><label for="paid">Pagado por carta</label><input id="paid" type="number" inputmode="decimal" min="0" step="0.01" value="${e.paid ?? ''}" placeholder="0,00"></div><p class="note" id="mar"></p></div>
+    ${sell + eds}
+    <div class="wrap"><a class="btn" target="_blank" rel="noopener" href="${link(e.pr.tcg)}">Precio en TCGplayer</a><button class="btn" data-del>Eliminar</button></div>`);
+    const box = $('sheet').querySelector('.eds'); if (top != null) box.scrollTop = top; dlg.scrollTop = y;
+    const mar = () => { const p = cards.get(k)?.paid; $('mar').textContent = p == null || v == null ? 'Anótalo para ver tu margen.' : `Margen: ${v >= p ? '+' : '−'}${money(Math.abs(v - p))} por carta${p ? ` (${v >= p ? '+' : '−'}${Math.round(Math.abs(v / p - 1) * 100)} %)` : ''}, sin comisiones ni envío.`; }; mar();
+    $('paid').oninput = x => { const n = parseFloat(x.target.value); save({ ...cards.get(k), paid: isFinite(n) && n >= 0 ? n : null }); mar(); };
+  };
+  draw(); $('sheet').onclick = x => {
+    const b = x.target.closest('button'); if (!b) return; const d = b.dataset; e = cards.get(k); if (!e) return;
+    if (d.q) { if (d.q < 0 && e.qty === 1) return del(e); adjust(k, +d.q); }
+    else if (d.f) k = move(e, e.pr, d.f, e.qty, e.sure).k;
+    else if (d.p) { const p = list.find(p => p.id === d.p); k = move(e, p, p.fin.includes(e.fin) ? e.fin : best(p)).k; }
+    else if ('del' in d) return del(e); else return; draw(); paint();
+  };
+  const del = e => { const undo = removeCard(e.k); dlg.close(); paint(); toast(`${e.pr.name} eliminada (${e.qty} ${e.qty === 1 ? 'unidad' : 'unidades'})`, undo); };
+  try { const l = await Api.prints(e.pr.name); if (l.length && dlg.open && cards.get(k)) { list = l; draw(); } } catch {}
+}
+/* Venta: enlaces a la ficha de cada carta y lista para vender el lote */
+const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const euro = v => v.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }), eur = e => val(e.pr.p, e.fin, 'eur');
+const net = v => v - Math.min(100, Math.ceil(v * 5 - 1e-9) / 100);                      // Cardmarket: 5 % por artículo, máximo 100 €
+const shopList = l => `<div class="shops">${l.map(([n, d, u]) => `<a target="_blank" rel="noopener" href="${link(u)}"><b>${esc(n)}</b><small>${esc(d)}</small><svg viewBox="0 0 24 24"><path d="M8 16 16 8M9 8h7v7"/></svg></a>`).join('')}</div>`;
+function sellCard(e) {
+  const q = encodeURIComponent, n = e.pr.name, front = n.split(' // ')[0], foil = e.fin === 'nonfoil' ? '' : ' foil', what = `${front} ${e.pr.sn}${foil}`;
+  return [
+    ['Cardmarket', 'Abre esta carta. Para venderla en España y Europa', /^https:/.test(e.pr.cm) ? e.pr.cm : `https://www.cardmarket.com/en/Magic/Products/Search?searchString=${q(front)}`],
+    ['CardTrader', 'Abre esta carta, pestaña «Vende». Llega a compradores de todo el mundo', `https://www.cardtrader.com/es-ES/cards/${slug(n)}-${slug(ctSet(e.pr.sn))}`],
+    ['eBay: crear anuncio', 'Con el título ya escrito. España y extranjero', `https://www.ebay.es/sl/prelist/suggest?title=${q(`${what} ${e.pr.no} Magic MTG`.slice(0, 80))}`],
+    ['eBay: ventas cerradas', 'A cuánto se ha vendido de verdad. Pide iniciar sesión', `https://www.ebay.es/sch/i.html?_nkw=${q(`${what} mtg`)}&LH_Sold=1&LH_Complete=1`],
+    ['Card Kingdom (EE. UU.)', 'Cuánto te paga la tienda en dólares', `https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bname%5D=${q(front)}`]
+  ];
+}
+const byVal = () => [...cards.values()].sort((a, b) => (eur(b) ?? 0) * b.qty - (eur(a) ?? 0) * a.qty);
+// Cada tienda llama a algunas ediciones de otra forma
+const CMD = { 'Forgotten Realms': 'Adventures in the Forgotten Realms', 'New Capenna': 'Streets of New Capenna', 'Tales of Middle-earth': 'The Lord of the Rings: Tales of Middle-earth' }, cmd = n => { const m = /^(.+) Commander$/.exec(n)?.[1]; return m && (CMD[m] || m); };
+const ckSet = n => ({ 'The List': 'Mystery Booster/The List', 'Mystery Booster': 'Mystery Booster/The List', 'Doctor Who': 'Universes Beyond: Doctor Who', Fallout: 'Universes Beyond: Fallout', 'Warhammer 40,000 Commander': 'Universes Beyond: Warhammer 40,000', 'Secret Lair Drop': 'Secret Lair', 'Commander 2011': 'Commander', 'Commander Anthology Volume II': 'Commander Anthology Vol. II', 'Kaladesh Inventions': 'Masterpiece Series: Inventions' })[n] || (cmd(n) && !/^(Foundations|Star Trek|Reality Fracture) /.test(n) ? cmd(n) + ' Commander Decks' : n);
+const ctSet = n => ({ 'Commander 2011': 'Commander' })[n] || (cmd(n) ? 'Commander ' + cmd(n) : n);
+const lotCsv = () => 'title,edition,foil,quantity\r\n' + byVal().map(e => `"${(e.pr.im.length > 1 ? e.pr.name.split(' // ')[0] : e.pr.name).replace(/"/g, '""')}","${ckSet(e.pr.sn).replace(/"/g, '""')}",${e.fin === 'nonfoil' ? 0 : 1},${e.qty}`).join('\r\n');
+function lotText(en) {
+  const l = byVal(), n = l.reduce((a, e) => a + e.qty, 0), tot = l.reduce((a, e) => a + (eur(e) ?? 0) * e.qty, 0), no = l.filter(e => eur(e) == null).length, odd = l.some(e => !e.sure);
+  const f = e => e.fin === 'nonfoil' ? '' : ` ${finN[e.fin].toLowerCase()}`, m = v => en ? `€${v.toFixed(2)}` : euro(v);
+  return [en ? `Magic: The Gathering lot, ${n} cards (${l.length} different)` : `Lote de Magic: The Gathering, ${n} cartas (${l.length} distintas)`,
+    `${en ? 'Cardmarket reference value' : 'Valor de referencia en Cardmarket'}: ${m(tot)} (${day()})${no ? en ? `, ${no} without price` : `, ${no} sin precio` : ''}`, '',
+    ...l.map(e => `${e.qty}x ${e.pr.name} [${e.pr.set.toUpperCase()} ${e.pr.no}]${f(e)}${e.sure ? '' : ' (*)'}${eur(e) == null ? '' : ` ${m(eur(e))}`}`),
+    ...(odd ? ['', en ? '(*) closest matching edition' : '(*) edición más parecida'] : [])].join('\n');
+}
+function sellSheet() {
+  const l = byVal(), n = l.reduce((a, e) => a + e.qty, 0), tot = l.reduce((a, e) => a + (eur(e) ?? 0) * e.qty, 0), odd = l.filter(e => !e.sure).length;
+  sheet(`${head('Vender')}
+  <div class="sec"><p>${n} ${n === 1 ? 'unidad' : 'unidades'}, ${euro(tot)} a precio de Cardmarket. Una tienda paga bastante menos por el lote, a cambio de comprarlo de una vez.</p>${odd ? `<p class="note">${odd} ${odd === 1 ? 'carta lleva' : 'cartas llevan'} la edición más parecida, marcada como probable. Antes de cerrar una venta mira solo las de más valor.</p>` : ''}</div>
+  <div class="sec"><h3>1. Prepara la lista</h3><div class="wrap"><button class="btn main" data-l="es">Copiar lista</button><button class="btn" data-l="en">Copiar en inglés</button><button class="btn" data-l="ck">CSV para Card Kingdom</button><button class="btn" data-l="csv">CSV con todo</button></div><p class="note">Pégala en el formulario de la tienda o en tu anuncio. Añade tú el estado y el idioma de las cartas, que la app no los sabe.</p></div>
+  <div class="sec"><h3>2. Todo de una vez, en España y Europa</h3>${shopList([
+    ['Magic Barcelona', 'Compra cartas, mazos y colecciones. Por formulario y envío', 'https://www.magicbarcelona.net/vende-tus-cartas/'],
+    ['VenderCartasMagic.es', 'Solo colecciones enviadas desde España. Etiqueta de envío pagada', 'https://vendercartasmagic.es/'],
+    ['Three for One Trading (Austria)', 'Desde 500 € pagan ellos la recogida en toda Europa', 'https://www.threeforonetrading.com/en/send-in-your-magic-collection'],
+    ['Wallapop', 'Venta directa a un particular', 'https://es.wallapop.com/']])}</div>
+  <div class="sec"><h3>A Estados Unidos u otro país</h3>${shopList([
+    ['Card Kingdom (EE. UU.)', 'Sube el CSV y verás lo que paga por cada carta', 'https://www.cardkingdom.com/static/csvImport'],
+    ['eBay: anunciar el lote', 'Un solo anuncio, visible en todo el mundo', `https://www.ebay.es/sl/prelist/suggest?title=${encodeURIComponent('Lote cartas Magic The Gathering MTG')}`]])}<p class="note">Si Card Kingdom no reconoce alguna carta del CSV, corrígela allí con el lápiz. El envío tiene que ir con los aranceles pagados por ti (DDP): si no, devuelven el paquete.</p></div>
+  <div class="sec"><h3>Carta a carta</h3><p class="note">Es lo que más dinero deja. Toca una carta de tu colección y tendrás el enlace a su ficha en Cardmarket, CardTrader y eBay.</p></div>`);
+  $('sheet').onclick = async x => {
+    const b = x.target.closest('[data-l]'), a = b?.dataset.l; if (!a) return;
+    if (a === 'ck') return download('voltea-card-kingdom.csv', lotCsv(), 'text/csv'); if (a === 'csv') return download('voltea-coleccion.csv', csv(), 'text/csv');
+    const t = lotText(a === 'en'), was = b.textContent; try { await navigator.clipboard.writeText(t); b.textContent = 'Copiada'; setTimeout(() => { b.textContent = was; }, 1800); } catch { download('voltea-lista.txt', t, 'text/plain'); }
+  };
+}
+function findSheet(id) {
+  if (typeof id !== 'string') id = null; const photo = scans.get(id)?.img;
+  sheet(`${head(id ? '¿Qué carta es?' : 'Buscar carta')}${photo && /^data:image\/jpeg;base64,[\w+/=]+$/.test(photo) ? `<img src="${photo}" alt="Foto de la carta" style="width:170px;border-radius:8px;justify-self:center">` : ''}<input type="search" id="fs" placeholder="Nombre en inglés" aria-label="Nombre de la carta" autocomplete="off"><div class="eds" id="fr"></div><p class="note">Al elegirla se guarda en tu colección y puedes ajustar la edición.</p>`);
+  const fr = $('fr'), draw = () => { fr.innerHTML = (names?.suggest($('fs').value) || []).map(n => `<button data-n="${esc(n)}" style="grid-template-columns:1fr">${esc(n)}</button>`).join(''); }; $('fs').oninput = draw; $('fs').focus();
+  if (!names) Api.names().then(l => { names ||= new Engine.Names(l); draw(); }).catch(() => fr.textContent = 'Sin conexión.');
+  $('sheet').onclick = async x => { const n = x.target.closest('[data-n]')?.dataset.n; if (!n) return; if (id) { const x = scans.get(id); if (!x) return; setScan({ id, t: x.t, src: x.src, name: n, n: x.n, st: 'wait', me: x.me, vis: x.vis }); await commit([], [id]); dlg.close(); paint(); const ok = await settle(id, async () => NOEV, async () => NOEV), y = scans.get(id); if (y?.st === 'ok') { const e = cards.get(y.k); toast(`${n} guardada`, () => cardSheet(y.k), 5000, 'Ver'); } else if (!ok) toast('Guardada. El precio llegará con la conexión'); return; } try { const l = await Api.prints(n); if (!l.length) return toast('Esa carta no tiene edición en papel'); const pr = l.find(p => val(p.p) != null) || l[0], { e, id } = record(pr, { sure: l.length === 1, src: 'man' }); session.push(id); shown = e.k; paint(); cardSheet(e.k); } catch { toast('Sin conexión con los precios'); } };
+}
+function cfgSheet() {
+  sheet(`${head('Ajustes')}<div><p style="margin-bottom:8px;font-weight:650">Precio en</p><div class="seg"><button data-c="eur" aria-pressed="${S.cur === 'eur'}">€ Cardmarket</button><button data-c="usd" aria-pressed="${S.cur === 'usd'}">$ TCGplayer</button></div></div>
+  <div class="fld"><label for="al">Avisar si vale al menos</label><input id="al" type="number" inputmode="decimal" min="0" step="0.5" value="${S.alert}"></div>
+  <div class="fld"><label for="so">Sonido y vibración</label><input id="so" type="checkbox" ${S.sound ? 'checked' : ''}></div>
+  <div class="fld"><label for="du">Sumar otra copia si la misma carta vuelve a aparecer</label><input id="du" type="checkbox" ${S.dup ? 'checked' : ''}></div>
+  <p class="note">Los precios salen de Scryfall, que los actualiza una vez al día. El foil no se detecta por la cámara: márcalo tú.</p>
+  <p class="note">Voltea es contenido de fans no oficial, permitido por la Política de contenido para fans de Wizards of the Coast. No está aprobado ni respaldado por Wizards. Partes de los materiales usados son propiedad de Wizards of the Coast. ©Wizards of the Coast LLC.</p>`);
+  const st = () => Store.set('kv', 'cfg', S).catch(() => {});
+  $('al').oninput = e => { S.alert = parseFloat(e.target.value) || 0; st(); paint(); }; $('so').onchange = e => { S.sound = e.target.checked; st(); }; $('du').onchange = e => { S.dup = e.target.checked; st(); };
+  $('sheet').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { S.cur = c; st(); paint(); $('sheet').querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === c)); } };
+}
+async function download(name, text, type) {                   // en el móvil abre Compartir (Archivos, correo, Drive); en el ordenador descarga
+  const f = new File([text], name, { type });
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return true;
+}
+async function backup() {
+  const t = Date.now(); if (!await download(`voltea-copia-${day()}.json`, JSON.stringify({ app: 'voltea', v: 2, cards: [...cards.values()], scans: [...scans.values()] }), 'application/json')) return;
+  S.bak = t; Store.set('kv', 'cfg', S).catch(() => {}); if (view === 'col') paintCol();
+}
+const table = rows => {
+  const q = v => { v = String(v ?? ''); if (/^[=+@\t\r-]/.test(v) && isNaN(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n');
+};
+const mul = (v, n) => v == null ? '' : Math.round(v * n * 100) / 100;
+const csv = () => table([['Count', 'Name', 'Edition', 'Edition Name', 'Collector Number', 'Foil', 'Price EUR', 'Total EUR', 'Price USD', 'Total USD', 'Paid', 'Edition checked', 'Scryfall ID', 'Date'], ...[...cards.values()].map(e => { const eu = val(e.pr.p, e.fin, 'eur'), us = val(e.pr.p, e.fin, 'usd'); return [e.qty, e.pr.name, e.pr.set, e.pr.sn, e.pr.no, e.fin === 'nonfoil' ? '' : e.fin, eu, mul(eu, e.qty), us, mul(us, e.qty), e.paid, e.sure ? 'yes' : 'no', e.pr.id, day(e.t)]; })]);
+const csvScans = () => table([['Fecha', 'Hora', 'Nombre', 'Unidades', 'Edición', 'Número', 'Acabado', 'EUR al escanear', 'USD al escanear', 'Origen', 'Estado'], ...[...scans.values()].sort((a, b) => a.t - b.t).map(x => { const e = cards.get(x.k); return [day(x.t), new Date(x.t).toTimeString().slice(0, 5), x.name, x.n, e?.pr.set, e?.pr.no, e && finN[e.fin], x.eur, x.usd, SRC[x.src], { ok: 'guardada', wait: 'esperando precio', dup: 'posible repetida', none: 'sin edición en papel', unk: 'sin identificar' }[x.st]]; })]);
+function moreSheet() {
+  const t = Math.min(...[...cards.values()].map(e => e.pt || e.t));
+  sheet(`${head('Tu colección')}<div class="wrap"><button class="btn main" data-a="ref">Actualizar precios</button><button class="btn" data-a="csv">Exportar cartas (CSV)</button><button class="btn" data-a="his">Exportar escaneos (CSV)</button><button class="btn" data-a="bak">Guardar copia</button><button class="btn" data-a="res">Restaurar copia</button></div><p class="note">${cards.size ? `Precio más antiguo: ${new Date(t).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}. ` : ''}Todo se guarda solo en este navegador. Haz una copia de vez en cuando, porque si borras sus datos se pierde. Usa siempre la app desde el mismo sitio: en iPhone, la de la pantalla de inicio y la de Safari no comparten colección.</p><p class="note">Última copia: ${S.bak ? when(S.bak) : 'ninguna todavía'}.</p>`);
+  $('sheet').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; if (a === 'ref') { dlg.close(); toast('Actualizando precios…'); refresh(true); } if (a === 'csv') download('voltea-coleccion.csv', csv(), 'text/csv'); if (a === 'his') download('voltea-escaneos.csv', csvScans(), 'text/csv'); if (a === 'bak') backup(); if (a === 'res') $('restore').click(); };
+}
+$('restore').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const j = JSON.parse(await f.text()); if (j.app !== 'voltea' || !Array.isArray(j.cards)) throw 0; const ok = j.cards.filter(c => c?.pr?.id && c.pr.set && Array.isArray(c.pr.im) && Array.isArray(c.pr.fin) && c.qty > 0 && c.fin in KEY); const xs = (Array.isArray(j.scans) ? j.scans : []).filter(x => typeof x?.id === 'string' && x.n > 0 && ['ok', 'wait', 'dup', 'none', 'unk'].includes(x.st) && typeof x.name === 'string');
+    for (const x of xs) if (!scans.has(x.id)) setScan({ ...x, n: Math.floor(+x.n), t: +x.t || Date.now() });
+    for (const c of ok) {
+      c.k = keyOf(c.pr.id, c.fin); c.qty = Math.floor(+c.qty); c.paid = c.paid == null ? null : +c.paid || 0; const cur = cards.get(c.k);
+      if (!xs.length && cur) c.qty = Math.max(c.qty, cur.qty);                                             // copia antigua sin escaneos
+      cards.set(c.k, { ...c, ...(cur && xs.length ? cur : {}), qty: xs.length ? scansOf(c.k).reduce((a, x) => a + x.n, 0) || c.qty : c.qty });
+    }
+    await commit(cards.keys(), scans.keys()); await reconcile(); dlg.close(); paintCol(); toast(`${ok.length} cartas restauradas`); refresh(); retry(); } catch { toast('Ese archivo no es una copia de Voltea'); }
+};
+
+/* Eventos */
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
+$('go').onclick = () => mode === 'cam' ? startCam() : $('file').click();
+$('other').onclick = () => $('file').click();
+$('file').onclick = e => { e.target.value = ''; };                  // se vacía al abrir, no al elegir: en iPhone el archivo dejaría de poder leerse
+$('file').onchange = e => { const f = e.target.files[0]; if (f) runVideo(f); };
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Seguir' : 'Pausar'; };
+$('torch').onclick = async () => { const on = $('torch').getAttribute('aria-pressed') !== 'true'; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', on); } catch { toast('La linterna no está disponible'); } };
+$('find').onclick = findSheet; $('cfg').onclick = cfgSheet; $('more').onclick = moreSheet; $('sell').onclick = sellSheet;
+$('flip').onclick = $('curE').onclick = () => shown && cardSheet(shown);
+$('plus').onclick = () => { const e = cards.get(shown); if (!e) return; adjust(e.k, 1); paint(); toast(`${e.pr.name}: ${e.qty + 1} unidades`); };
+$('foil').onclick = () => { const e = cards.get(shown); if (!e) return; const f = e.fin === 'nonfoil' ? e.pr.fin.find(x => x !== 'nonfoil') : 'nonfoil'; if (!f) return; shown = move(e, e.pr, f, 1, e.sure).k; paint(); };   // solo la última unidad
+$('strip').onclick = e => { const b = e.target.closest('[data-k]'); if (b) cardSheet(b.dataset.k); };
+document.querySelector('#tabs').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) { tab = t; paintCol(); $('list').scrollTop = 0; } };
+$('list').onclick = e => {
+  const d = e.target.closest('button')?.dataset || {}; if (d.t) { tab = d.t; paintCol(); return; } if (d.do) return backup(); if (d.yes) return acceptCopy(d.yes, 1e9); if (d.name) return findSheet(d.name);
+  if (d.no) { const x = scans.get(d.no); scans.delete(d.no); commit([], [d.no]); paintCol(); toast('Escaneo quitado', () => { setScan(x); commit([], [x.id]); paint(); }); return; }
+  const b = e.target.closest('[data-k]'); if (b) cardSheet(b.dataset.k); if (e.target.closest('[data-go]')) go('cam'); };
+$('q').oninput = $('sort').onchange = paintCol;
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-x]')) dlg.close(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); retry(); if (camOn && stream?.getVideoTracks()[0]?.readyState === 'ended') stopCam(); } });
+
+if (/[?&]prueba/.test(location.search)) window.voltea = { prepare, prints: Api.prints, snapshot, tokens, whichPrint, rank, looks };   // para la prueba automática
+
+/* Arranque */
+(async () => {
+  try { Object.assign(S, await Store.get('kv', 'cfg') || {}); await reload(); await reconcile(); } catch (e) { console.warn(e); }
+  if (!await Store.ok()) toast('Este navegador no deja guardar datos (¿modo privado?). Abre la app en una ventana normal.', null, 12000);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  paint(); navigator.storage?.persist?.(); refresh(); setInterval(refresh, 36e5); retry(); setInterval(retry, 20000); addEventListener('online', retry);
+  prepare().catch(() => {});
+})();
+}
+</script>
+</body>
+</html>
